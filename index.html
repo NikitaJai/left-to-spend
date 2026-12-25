@@ -1,0 +1,1516 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Left to Spend">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1012" media="(prefers-color-scheme: dark)">
+<script>
+// Android installs an app only from a manifest with a start page; an iPhone keeps your private link only without one.
+document.write('<link rel="manifest" href="' + (/iPhone|iPad/.test(navigator.userAgent) ? 'manifest-ios.json' : 'manifest.json') + '">');
+</script>
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Left to Spend</title>
+<style>
+/* Chart colours validated with the dataviz checker (all pairs, both modes): EMIs blue, spent amber, fixed costs teal. */
+:root{--canvas:#f3f4f6;--surface:#fff;--ink:#16191d;--ink2:#5b6470;--ink3:#8b94a0;--line:#e3e6ea;--fill:#eef0f3;
+  --accent:#1b64be;--on-accent:#fff;--accent-soft:#e7effa;--emi:#2f6fdb;--spent:#bf7413;--fixed:#0e8f73;--context:#8a939d;--track:#e6e8ec;
+  --bad:#b42318;--bad-soft:#fdecea;--good:#0d6b2e;--warn:#8a5a00;--shade:rgba(16,24,40,.32);--lift:0 10px 30px rgba(16,24,40,.16);color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--canvas:#0e1012;--surface:#171a1e;--ink:#eceef1;--ink2:#a1a9b3;--ink3:#7b848e;--line:#262a30;--fill:#1f2328;
+  --accent:#4c8df0;--on-accent:#0e1012;--accent-soft:#1a2738;--emi:#5b95f0;--spent:#d18a2f;--fixed:#1aa985;--context:#6b7480;--track:#2a2f35;
+  --bad:#ff7b72;--bad-soft:#3a1d1b;--good:#53c556;--warn:#f0c36b;--shade:rgba(0,0,0,.6);--lift:0 10px 30px rgba(0,0,0,.55);color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0} /* iPhone Safari paints unstyled button text blue */
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+
+/* Top bar and the four views */
+.top{position:sticky;top:0;z-index:5;background:var(--canvas);padding:calc(10px + env(safe-area-inset-top)) 20px 8px}
+.top-row{display:flex;align-items:flex-end;gap:12px;max-width:600px;margin:0 auto}
+.title{flex:1;min-width:0;margin:0;font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.02em}
+.stamp{margin:2px 0 0;color:var(--ink3);font-size:13px}
+.icon-btn{flex:none;width:38px;height:38px;border-radius:19px;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center;color:var(--ink2)}
+.icon-btn svg{width:18px;height:18px}
+.icon-btn.spin svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.icon-btn.spin svg{animation:none}}
+main{max-width:600px;margin:0 auto;padding:4px 16px calc(96px + env(safe-area-inset-bottom))}
+.section{margin:22px 0 0}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 4px 8px}
+.section-head h2{margin:0;font-size:17px;font-weight:600}
+.section-head .aside{color:var(--ink2);font-size:15px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.foot{margin:8px 4px 0;color:var(--ink3);font-size:13px;line-height:1.5}
+
+/* The hero: one figure, its meaning, and the working under it */
+.hero{padding:8px 4px 0}
+.hero-label{display:flex;align-items:center;gap:6px;margin:0;color:var(--ink2);font-size:15px}
+.hero-label svg{width:16px;height:16px;flex:none}
+.over .hero-label{color:var(--bad);font-weight:600}
+.figure{margin:2px 0 0;font-size:52px;line-height:1.05;font-weight:650;letter-spacing:-.03em}
+.over .figure{color:var(--bad)}
+.per-day{margin:6px 0 0;color:var(--ink2);font-size:15px}
+.meter-wrap{position:relative;margin:18px 0 0}
+.meter{display:flex;gap:2px;height:8px;border-radius:4px;overflow:hidden;background:var(--track)}
+.mark{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink)}
+.key-line{display:inline-block;width:2px;height:12px;border-radius:1px;background:var(--ink)}
+.meter i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 0 0;padding:0;list-style:none;color:var(--ink2);font-size:13px}
+.legend li{display:flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
+
+/* Rows: a name with its detail under it, a figure on the right */
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--line);text-align:left;width:100%}
+.row:first-child{border-top:0}
+button.row:active,.row.tap:active{background:var(--fill)}
+.row .main{flex:1;min-width:0}
+.row .name{display:block;overflow-wrap:anywhere}
+.row .detail{display:block;margin-top:1px;color:var(--ink2);font-size:13px}
+.row .fig{flex:none;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .fig small{display:block;color:var(--ink3);font-size:12px}
+.row.off .name,.row.off .fig{color:var(--ink3)}
+.row.off .fig{text-decoration:line-through}
+.row.later .name,.row.later .fig{color:var(--ink3)} /* counts next month: grey, not struck out */
+.row.total{font-weight:600}
+.row .chev{flex:none;width:7px;height:7px;border:solid var(--ink3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-left:2px}
+.in{color:var(--good)}
+.minus{color:var(--ink2)}
+.chip{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;background:var(--fill);color:var(--warn);font-size:12px;vertical-align:1px}
+.day-head{display:flex;justify-content:space-between;padding:14px 16px 6px;color:var(--ink2);font-size:13px;font-weight:600;background:var(--canvas)}
+.empty{padding:16px;color:var(--ink2);font-size:15px}
+
+/* Ranked bars: name and figure on one line, a thin bar under them */
+.rank{padding:10px 16px 12px;border-top:1px solid var(--line)}
+.rank:first-child{border-top:0}
+.rank-top{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.rank-top span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank-top span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.rank-sub{color:var(--ink3);font-size:12px}
+.rank-bar{height:6px;margin-top:6px;border-radius:3px;background:var(--fill);overflow:hidden}
+.rank-bar i{display:block;height:100%;border-radius:3px}
+
+/* Segmented control and buttons */
+.seg{display:flex;gap:2px;padding:2px;margin:6px 0 0;border-radius:10px;background:var(--fill)}
+.seg button{flex:1;height:34px;border-radius:8px;color:var(--ink2);font-size:14px;font-weight:500}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(16,24,40,.12)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:12px;background:var(--surface);border:1px solid var(--line);font-size:16px;font-weight:500}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.wide{width:100%}
+.btn.danger{color:var(--bad)}
+.link{color:var(--accent);font-size:14px;font-weight:500;padding:6px 4px}
+.pill{height:34px;padding:0 14px;border-radius:17px;background:var(--accent);color:var(--on-accent);font-size:15px;font-weight:600}
+
+/* Charts */
+.chart{position:relative;padding:12px 12px 8px}
+.chart svg{display:block;width:100%;overflow:visible}
+.chart .grid line{stroke:var(--line);stroke-width:1}
+.chart .axis line{stroke:var(--ink3);stroke-width:1}
+.chart text{fill:var(--ink2);font-size:11px;font-family:inherit}
+.chart .hit{fill:transparent}
+.chart .hit:hover+.bar,.chart .bar.lit{opacity:.75}
+.tip{position:absolute;z-index:3;pointer-events:none;min-width:120px;max-width:calc(100% - 8px);padding:8px 10px;border-radius:10px;background:var(--ink);color:var(--canvas);font-size:13px;line-height:1.35;box-shadow:var(--lift)}
+.tip b{display:block;font-size:15px}
+.tip .k{display:inline-block;width:10px;height:2px;margin:0 6px 3px 0;vertical-align:middle}
+.chart-note{margin:0;padding:0 16px 12px;color:var(--ink3);font-size:12px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th,.tbl td{padding:7px 16px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl th{color:var(--ink2);font-weight:500}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.tile p{margin:0;color:var(--ink2);font-size:13px}
+.tile b{display:block;margin-top:2px;font-size:22px;font-weight:650;letter-spacing:-.01em}
+.tile small{display:block;margin-top:1px;color:var(--ink3);font-size:12px}
+
+/* Tab bar */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;justify-content:center;background:color-mix(in srgb,var(--surface) 92%,transparent);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.tabs button{flex:1;max-width:150px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;color:var(--ink3);font-size:11px;font-weight:500}
+.tabs svg{width:24px;height:24px}
+.tabs button.on{color:var(--accent)}
+
+/* Full-screen forms, the action sheet and the toast */
+.page{position:fixed;inset:0;z-index:20;overflow-y:auto;background:var(--canvas)}
+.page-bar{position:sticky;top:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;background:var(--canvas);border-bottom:1px solid var(--line)}
+.page-bar h2{margin:0;font-size:17px;font-weight:600;text-align:center}
+.page-bar .link{justify-self:start;font-size:17px}
+.page-bar .link.go{justify-self:end;font-weight:600}
+.page-body{max-width:600px;margin:0 auto;padding:16px 16px calc(40px + env(safe-area-inset-bottom))}
+.field{display:block;margin:0 0 14px}
+.field>span{display:block;margin:0 4px 6px;color:var(--ink2);font-size:13px}
+input{width:100%;min-width:0;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;font-size:17px}
+input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.check{display:flex;gap:10px;align-items:flex-start;margin:4px 0 14px;font-size:15px;color:var(--ink2)}
+.check input{flex:none;width:20px;height:20px;margin:1px 0 0;accent-color:var(--accent)}
+.two>*{min-width:0}
+.scrim{position:fixed;inset:0;z-index:24;background:var(--shade)}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:25;max-width:600px;margin:0 auto;padding:8px 12px calc(12px + env(safe-area-inset-bottom))}
+.sheet .panel{border-radius:14px}
+#sheetActs{max-height:68vh;overflow-y:auto}
+#sheetActs.grid{display:grid;grid-template-columns:1fr 1fr}
+#sheetActs.grid .what{grid-column:1/-1}
+#sheetActs.grid .act{padding:14px 6px;font-size:16px}
+#sheetActs.grid .act:nth-child(odd){border-left:1px solid var(--line)}
+.cardday{display:grid;grid-template-columns:1fr 92px;gap:12px;align-items:center;margin:0 0 10px}
+.cardday span{margin-left:4px}
+.cardday input{text-align:center}
+.hint{margin:-6px 4px 14px;color:var(--ink3);font-size:13px}
+.sheet .what{margin:0;padding:14px 16px;color:var(--ink2);font-size:13px;text-align:center;border-bottom:1px solid var(--line)}
+.sheet .act{display:block;width:100%;padding:16px;border-top:1px solid var(--line);color:var(--accent);font-size:17px;text-align:center}
+.sheet .what+.act{border-top:0}
+.sheet .act.danger{color:var(--bad)}
+.sheet .cancel{margin-top:8px;font-weight:600}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));z-index:30;max-width:90vw;padding:10px 16px;border-radius:12px;background:var(--ink);color:var(--canvas);font-size:15px;transform:translateX(-50%);box-shadow:var(--lift)}
+.notice{margin:16px 0 0;padding:14px 16px;border-radius:14px;background:var(--surface);border:1px solid var(--line);font-size:15px}
+.notice.bad{color:var(--bad)}
+
+/* The app's own dropdown and calendar: the phone's grey pickers look foreign. */
+.dd{position:relative}
+.dd-b{display:flex;align-items:center;gap:10px;width:100%;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-size:17px;text-align:left}
+.dd-b span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dd-b i{flex:none;width:8px;height:8px;margin-top:-4px;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.dd.open .dd-b{outline:2px solid var(--accent);outline-offset:-1px}
+.dd.open .dd-b i{margin-top:4px;transform:rotate(225deg)}
+.dd-m{display:none;position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;min-width:170px;max-height:46vh;overflow-x:hidden;overflow-y:auto;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--lift)}
+.dd.open .dd-m{display:block}
+.dd-o{display:flex;align-items:center;width:100%;padding:11px 12px;border-radius:8px;font-size:17px;text-align:left;white-space:nowrap}
+.dd-o.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.dd-o.on::after{content:'✓';margin-left:auto;padding-left:12px}
+.dp .dd-m{min-width:300px;max-height:none;padding:10px}
+.dp-h{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.dp-h b{flex:1;text-align:center;font-weight:600}
+.dp-nav{width:40px;height:40px;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-size:24px;line-height:1}
+.dp-nav[disabled]{opacity:.35}
+.dp-g{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.dp-w{padding:4px 0;color:var(--ink3);font-size:12px}
+.dp-d{justify-self:center;width:38px;height:38px;border-radius:19px;font-size:16px}
+.dp-d.now{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.dp-d.on{background:var(--accent);color:var(--on-accent);font-weight:700}
+.dp-d[disabled]{color:var(--line)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <div style="flex:1;min-width:0"><h1 class="title" id="title">Left to Spend</h1><p class="stamp" id="stamp"></p></div>
+    <button type="button" class="icon-btn" id="gear" aria-label="Settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+    <button type="button" class="icon-btn" id="rl" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <div class="notice" id="tip" hidden>
+    <b>Put it on your Home Screen</b>
+    <p style="margin:6px 0 10px;color:var(--ink2);font-size:14px" id="tipHow"></p>
+    <button type="button" class="btn primary" id="copy">Copy my link</button> <button type="button" class="btn" id="tipDone">Done</button>
+  </div>
+
+  <div class="notice" id="gate" hidden>
+    <b>Connect your server</b>
+    <p style="margin:6px 0 12px;color:var(--ink2);font-size:14px" id="gateHow">Paste your Left to Spend link. Setting up for the first time: paste the Web app URL from Apps Script here, then the key that setup() printed.</p>
+    <input id="paste" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Link, Web app URL or key" aria-label="Your link, Web app URL or key">
+    <div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn" id="pasteBtn">Paste</button><button type="button" class="btn primary" id="useLink">Continue</button></div>
+  </div>
+
+  <p class="notice" id="wait">Reading your bank alerts. The first time can take a minute.</p>
+  <div class="notice bad" id="fail" hidden></div>
+
+  <!-- Overview -->
+  <section id="v-overview" hidden>
+    <div class="hero" id="hero">
+      <p class="hero-label" id="heroLabel"></p>
+      <p class="figure" id="figure"></p>
+      <p class="per-day" id="perDay"></p>
+      <div class="meter-wrap"><div class="meter" id="meter" role="img"></div><i class="mark" id="mark" hidden></i></div>
+      <ul class="legend" id="meterKey"></ul>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>How it adds up</h2></div>
+      <div class="panel" id="sum"></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>Money this month</h2></div>
+      <div class="panel" id="flow"></div>
+      <p class="foot">Every debit and credit counts on one line: spending, family, investments, EMIs and fixed costs, or udhar. Only card bill payments, your own transfers and salary stay out, since each would count the same money twice.</p>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>Where it went</h2><button type="button" class="link" data-go="spends">All spends</button></div>
+      <div class="panel" id="topShops"></div>
+    </div>
+  </section>
+
+  <!-- Spends -->
+  <section id="v-spends" hidden>
+    <div class="seg" role="tablist" id="spendSeg"><button type="button" data-s="shops">By shop</button><button type="button" data-s="all">Every spend</button><button type="button" data-s="in">Money in</button></div>
+    <div class="section" id="spendBody"></div>
+    <p class="foot" id="spendFoot"></p>
+  </section>
+
+  <!-- EMIs -->
+  <section id="v-emis" hidden>
+    <div class="section" id="emiBody"></div>
+    <div class="section"><button type="button" class="btn wide" id="addEmi">Add an EMI or fixed cost</button></div>
+    <p class="foot">Bought something on EMI? Tap it in Spends and choose Turn into an EMI: the full price leaves this month and the monthly amount comes in. Rent, a gym or a subscription is a fixed cost: add it with no last month.</p>
+  </section>
+
+  <!-- Udhar -->
+  <section id="v-udhar" hidden>
+    <div id="udharBody"></div>
+    <div class="section"><button type="button" class="btn wide" id="addUdhar">Add udhar</button></div>
+    <p class="foot" id="udharFoot"></p>
+  </section>
+
+  <!-- Insights -->
+  <section id="v-insights" hidden>
+    <div class="tiles section" id="kpis"></div>
+    <div class="section">
+      <div class="section-head"><h2>Spending by day</h2><span class="aside" id="dailyAside"></span></div>
+      <div class="panel" id="c-daily"></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>Spending by month</h2></div>
+      <div class="panel" id="c-monthly"></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>EMIs and fixed costs ahead</h2></div>
+      <div class="panel" id="c-ahead"></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>By category</h2></div>
+      <div class="panel" id="c-cats"></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>Biggest shops</h2></div>
+      <div class="panel" id="c-shops"></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>By card</h2></div>
+      <div class="panel" id="c-cards"></div>
+    </div>
+    <p class="foot">Spending is what counts toward the budget: card and bank alerts plus what you add by hand, without card bill payments, money to family, investments, or EMIs already counted. A category is a first guess: tap a spend to change it.</p>
+  </section>
+  <p class="notice" id="trunc" hidden>Some alerts may be missing: Gmail gave more than this app reads.</p>
+</main>
+
+<nav class="tabs" id="tabs" hidden>
+  <button type="button" data-tab="overview" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Overview</button>
+  <button type="button" data-tab="spends"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 7h11M8 12h11M8 17h11"/><circle cx="4.5" cy="7" r=".6" fill="currentColor"/><circle cx="4.5" cy="12" r=".6" fill="currentColor"/><circle cx="4.5" cy="17" r=".6" fill="currentColor"/></svg>Spends</button>
+  <button type="button" data-tab="emis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>EMIs</button>
+  <button type="button" data-tab="udhar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></svg>Udhar</button>
+  <button type="button" data-tab="insights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 20V12M10 20V6M15 20v-9M20 20V9"/></svg>Insights</button>
+</nav>
+
+<!-- Forms open as full pages, like an iPhone's own add and edit screens -->
+<div class="page" id="p-spend" hidden role="dialog" aria-modal="true" aria-labelledby="spendTitle">
+  <div class="page-bar"><button type="button" class="link" data-close>Cancel</button><h2 id="spendTitle">Add a spend</h2><button type="button" class="link go" id="spendSave">Save</button></div>
+  <form class="page-body" id="spendForm" novalidate>
+    <label class="field"><span id="spendWhat">What</span><input name="name" maxlength="120" autocomplete="off"></label>
+    <div class="two"><label class="field"><span>Amount (₹)</span><input name="amount" type="number" min="1" step="0.01" inputmode="decimal"></label><div class="field"><span>Date</span><div id="dayBox"></div></div></div>
+    <div class="field"><span id="paidLabel">Paid with</span><div class="seg" id="paid"></div></div>
+    <button type="submit" hidden></button>
+  </form>
+</div>
+<div class="page" id="p-emi" hidden role="dialog" aria-modal="true" aria-labelledby="emiTitle">
+  <div class="page-bar"><button type="button" class="link" data-close>Cancel</button><h2 id="emiTitle">New EMI</h2><button type="button" class="link go" id="emiSave">Save</button></div>
+  <form class="page-body" id="emiForm" novalidate>
+    <label class="field"><span>Name</span><input name="name" maxlength="120" autocomplete="off"></label>
+    <div class="two"><label class="field"><span>Per month (₹)</span><input name="monthly" type="number" min="0" step="0.01" inputmode="decimal"></label><label class="field"><span>Due day</span><input name="day" type="number" min="1" max="31" inputmode="numeric" placeholder="Optional"></label></div>
+    <div class="two"><div class="field"><span>First month</span><div id="fromBox"></div></div><div class="field"><span>Last month</span><div id="toBox"></div></div></div>
+    <label class="field"><span>Name on its bank alerts</span><input name="match" maxlength="80" autocomplete="off" placeholder="Optional, e.g. BAJAJ | NETFLIX"></label>
+    <p class="hint">Fill this if each month's payment also shows in Spends, so it isn't counted twice.</p>
+    <button type="button" class="btn wide danger" id="emiRemove" hidden>Remove this EMI</button>
+    <button type="submit" hidden></button>
+  </form>
+</div>
+
+<div class="page" id="p-me" hidden role="dialog" aria-modal="true" aria-labelledby="meTitle">
+  <div class="page-bar"><button type="button" class="link" data-close>Cancel</button><h2 id="meTitle">Settings</h2><button type="button" class="link go" id="meSave">Save</button></div>
+  <form class="page-body" id="meForm" novalidate>
+    <label class="field"><span>Your name, as your bank writes it</span><input name="name" maxlength="60" autocomplete="off"></label>
+    <p class="hint">Money you move between your own accounts then stays out of spending.</p>
+    <div class="two"><label class="field"><span>Salary a month (₹)</span><input name="salary" type="number" min="0" inputmode="decimal"></label><label class="field"><span>Investments planned (₹)</span><input name="invest" type="number" min="0" inputmode="decimal" placeholder="0"></label></div>
+    <div class="two"><label class="field"><span>To family, planned (₹)</span><input name="family" type="number" min="0" inputmode="decimal" placeholder="0"></label><label class="field"><span>Their names in alerts</span><input name="familyNames" maxlength="200" autocomplete="off" placeholder="SUNITA | RAMESH"></label></div>
+    <p class="hint">Investments and family come off your salary first, at the plan or at what really went, whichever is more.</p>
+    <div class="section-head" style="margin-top:22px"><h2>Credit card statement days</h2></div>
+    <p class="hint" style="margin-top:0">The day of the month each card's statement comes. A spend from that day on is on next month's bill, so it counts next month. Leave it empty to count it in its own month. A card missing here appears once an alert from it is read.</p>
+    <div id="meCards"></div>
+    <div class="section-head" style="margin-top:22px"><h2>This app on another phone</h2></div>
+    <button type="button" class="btn wide" id="meLink">Copy my private link</button>
+    <p class="hint" style="margin-top:8px">Anyone with this link can see your spending. Don't share it.</p>
+    <div class="section-head" style="margin-top:22px"><h2>Bank SMS</h2></div>
+    <button type="button" class="btn wide" id="meSms">Copy the SMS address</button>
+    <p class="hint" style="margin-top:8px" id="smsState">For payments your bank sends only by SMS: your phone forwards them to this address (steps in SETUP.md).</p>
+    <button type="submit" hidden></button>
+  </form>
+</div>
+
+<div class="page" id="p-emiview" hidden role="dialog" aria-modal="true" aria-labelledby="emiViewTitle">
+  <div class="page-bar"><button type="button" class="link" data-close>Back</button><h2 id="emiViewTitle">Details</h2><button type="button" class="link go" id="emiViewEdit">Edit</button></div>
+  <div class="page-body" id="emiViewBody"></div>
+</div>
+<div class="page" id="p-udhar" hidden role="dialog" aria-modal="true" aria-labelledby="udharTitle">
+  <div class="page-bar"><button type="button" class="link" data-close>Cancel</button><h2 id="udharTitle">Add udhar</h2><button type="button" class="link go" id="udharSave">Save</button></div>
+  <form class="page-body" id="udharForm" novalidate>
+    <div class="field"><span>Person</span><div id="whoBox"></div></div>
+    <label class="field" id="newWho" hidden><span>Their name</span><input name="who" maxlength="60" autocomplete="off" placeholder="Name"></label>
+    <div class="field"><span>What happened</span><div class="seg" id="kindSeg"></div></div>
+    <div class="two"><label class="field"><span>Amount (₹)</span><input name="amount" type="number" min="1" step="0.01" inputmode="decimal"></label><div class="field"><span>Date</span><div id="udharDay"></div></div></div>
+    <label class="field"><span>Note</span><input name="note" maxlength="300" autocomplete="off" placeholder="Optional"></label>
+    <label class="check" id="budgetRow"><input type="checkbox" name="budget"><span>This moved money this month that the app can't see, so count it in the budget</span></label>
+    <p class="foot" id="udharHint" style="margin:0 0 14px"></p>
+    <button type="button" class="btn wide danger" id="udharRemove" hidden>Remove this entry</button>
+    <button type="submit" hidden></button>
+  </form>
+</div>
+<div class="page" id="p-person" hidden role="dialog" aria-modal="true" aria-labelledby="personTitle">
+  <div class="page-bar"><button type="button" class="link" data-close>Back</button><h2 id="personTitle"></h2><button type="button" class="link go" id="personAdd">Add</button></div>
+  <div class="page-body" id="personBody"></div>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" hidden>
+  <div class="panel" id="sheetActs"></div>
+  <button type="button" class="panel act cancel" data-close style="width:100%;padding:16px;color:var(--accent);font-size:17px">Cancel</button>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+// This page holds nothing of yours: the link's #s= names your server (a Google Apps Script web app) and #k= is its key.
+var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+var WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+var S = {keys: [], key: '', half: {}, d: null, at: 0, tab: 'overview', seg: 'shops', picked: null, editing: null, draft: null, txn: '', dir: '', loading: false, view: null, hist: {}, histBusy: false, person: '', ujob: null};
+var $ = function (id) { return document.getElementById(id); };
+var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); };
+var istOf = function (ms) { return new Date(ms + 19800000); };
+var istNow = function () { return istOf(Date.now()); };
+var thisMonth = function () { return istNow().toISOString().slice(0, 7); };
+var today = function () { return istNow().toISOString().slice(0, 10); };
+var addMonths = function (ym, n) { return new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1)).toISOString().slice(0, 7); };
+var monthYear = function (ym) { return MON[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4); };
+var monthLabel = function (ym) { return MON[+ym.slice(5, 7) - 1] + (ym.slice(0, 4) === thisMonth().slice(0, 4) ? '' : ' ' + ym.slice(0, 4)); };
+var dayLabel = function (d) { return +d.slice(8, 10) + ' ' + MON[+d.slice(5, 7) - 1]; };
+var weekday = function (d) { return WD[new Date(d + 'T00:00:00Z').getUTCDay()]; };
+var ordinal = function (n) { return n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'}[n % 10] || 'th')); };
+var nice = function (s) { return /[a-z]/.test(s) ? s : s.toLowerCase().replace(/(^|[\s*(\/.-])([a-z])/g, function (x, a, b) { return a + b.toUpperCase(); }); };
+var rid = function (p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); };
+function inr(n, exact) {
+  var v = Number(n);
+  if (!isFinite(v)) return '—';
+  return (v < 0 ? '−' : '') + '₹' + Math.abs(exact ? v : Math.round(v)).toLocaleString('en-IN', {maximumFractionDigits: 2});
+}
+function short(n) { // axis ticks, Indian style: ₹800, ₹6K, ₹1.2L
+  var v = Math.abs(n);
+  return '₹' + (v >= 1e5 ? +(v / 1e5).toFixed(v % 1e5 ? 1 : 0) + 'L' : v >= 1e3 ? +(v / 1e3).toFixed(v % 1e3 && v < 1e4 ? 1 : 0) + 'K' : Math.round(v));
+}
+
+// <calc> The month's sums. Every debit and credit lands on one line: spending; family; investments; EMIs and fixed
+// costs; or, for the few that would count the same rupee twice, an internal move: card bill payments (the card spends
+// they pay are already counted), your own transfers, and salary (the month's starting figure).
+var ME = {}; // your settings: {name, salary, invest, family, familyNames, days: {card's last digits: statement day}}
+function useMe(me) { ME = Object.assign({name: '', salary: 0, invest: 0, family: 0, familyNames: '', days: {}}, me || {}); }
+useMe(null);
+var squash = function (x) { return String(x).toUpperCase().replace(/[^A-Z0-9]+/g, ''); };
+var wordsOf = function (x) { return String(x || '').split('|').map(squash).filter(Boolean); };
+var named = function (name, words) { var n = squash(name); return words.some(function (w) { return n.indexOf(w) >= 0; }); };
+var own_ = function (name) { // every word of your name is in it
+  var w = String(ME.name).toUpperCase().split(/[^A-Z]+/).filter(Boolean), n = ' ' + String(name).toUpperCase().replace(/[^A-Z]+/g, ' ') + ' ';
+  return w.length > 0 && w.every(function (x) { return n.indexOf(' ' + x + ' ') >= 0; });
+};
+var CARD_BILL = /\bCRED\b|CRED\.CLUB|BILL ?DESK|AMERICAN EXPRESS|\bAMEX\b|BOB ?CARD|SBI ?CARDS?\b|CREDIT ?CARD|CARD ?BILL|SCAPIA|ONE ?CARD\b/i;
+var INVEST = /GROWW|ZERODHA|UPSTOX|ANGEL ?ONE|KUVERA|INDMONEY|ET ?MONEY|PAYTM ?MONEY|GULLAK|MIRAE|INDIAN CLEARING|NIPPON|MUTUAL ?FUND|NPS TRUST/i;
+// The line a row goes on by its name, with the reason: [reason, line], or nothing for plain spending or money in.
+function ruleOut(r, emis) {
+  if (own_(r.name)) return ['to your own account', 'internal'];
+  if (CARD_BILL.test(r.name)) return ['card bill payment, its spends already counted', 'internal'];
+  if (named(r.name, wordsOf(ME.familyNames))) return ['to family, in that line', 'family'];
+  if (INVEST.test(r.name)) return ['invested, in the investment line', 'invest'];
+  // A payment of an EMI or fixed cost saved with the name its alerts carry. A month either side: one can be paid early or late.
+  var ym = String(r.date).slice(0, 7);
+  if (emis.some(function (e) { return e.removed !== true && e.match && String(e.from) <= addMonths(ym, 1) && (!e.to || String(e.to) >= addMonths(ym, -1)) && named(r.name, wordsOf(e.match)); })) return ['in EMIs and fixed costs', 'emi'];
+}
+function ruleIn(r) {
+  if (own_(r.name)) return ['from your own account', 'internal'];
+  // Salary by its name, or a bank credit of about its size (70% to 130%).
+  if (/SALARY|PAYROLL|SAL CREDIT/i.test(r.name) || (ME.salary > 0 && !/ card /.test(r.card) && r.amount >= ME.salary * 0.7 && r.amount <= ME.salary * 1.3)) return ['salary, the month\'s starting figure', 'internal'];
+  if (CARD_BILL.test(r.name)) return ['your own card bill payment', 'internal'];
+  if (named(r.name, wordsOf(ME.familyNames))) return ['from family, in that line', 'family'];
+  if (INVEST.test(r.name)) return ['from investments, in the investment line', 'invest'];
+}
+function sets(skips) {
+  return {skipped: new Set(skips.filter(function (s) { return s.skip === true; }).map(function (s) { return s.id; })),
+    kept: new Set(skips.filter(function (s) { return s.skip === false; }).map(function (s) { return s.id; }))};
+}
+var handOut = function (m) { return m.removed !== true && m.dir !== 'in'; };
+var handIn = function (m) { return m.removed !== true && m.dir === 'in'; };
+// A row the phone's SMS made (id sms-...) steps aside when the bank also mailed that payment: same amount, dates within 2
+// days, same card digits.
+function twin(r, list) {
+  var d4 = String(r.card || '').replace(/\D/g, '').slice(-4);
+  return list.some(function (a) {
+    if (Math.abs(Number(a.amount) - Number(r.amount)) > 0.5) return false;
+    if (Math.abs(Date.parse(String(a.date).slice(0, 10)) - Date.parse(String(r.date).slice(0, 10))) > 2 * 86400000) return false;
+    var a4 = String(a.card || '').replace(/\D/g, '').slice(-4), n = Math.min(a4.length, d4.length);
+    return !n || a4.slice(-n) === d4.slice(-n); // some SMS print only 3 digits
+  });
+}
+var smsRow = function (r) { return /^sms-/.test(r.id); };
+function own(manual, keep, mail) { return manual.filter(function (m) { return keep(m) && !(smsRow(m) && twin(m, mail)); }); }
+// The month whose bill a row is on: a card spend from the card's statement day on is on the next bill, which next
+// month's salary pays, so it counts next month. The card is found by its label's last digits.
+function billMonth(r) {
+  var ym = String(r.date).slice(0, 7), tail = String(r.card || '').replace(/\D/g, '').slice(-4);
+  var hit = Object.keys(ME.days).filter(function (c) { return tail.length >= 3 && c.slice(-tail.length) === tail; });
+  if (hit.length !== 1) return ym;
+  var last = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+  return +String(r.date).slice(8, 10) >= Math.min(ME.days[hit[0]], last) ? addMonths(ym, 1) : ym;
+}
+// Spending moves to its bill's month: one dated this month but billed next goes on the 'next' line, shown and not
+// counted. One you left out shows in both months, so the choice can be undone from either. Every other line keeps its
+// date's month, and so does money in: a refund lowers the bill already out.
+function billed(r, line, why, month) {
+  var cal = String(r.date).slice(0, 7), bill = line === 'spend' || line === 'skipped' ? billMonth(r) : cal;
+  if (cal !== month && bill !== month) return null;
+  if (line === 'spend' && bill !== month) return ['next', 'after its statement, counts next month'];
+  return [line, line === 'spend' && cal !== month ? 'on this month\'s bill' : why];
+}
+// Card alerts and spends added by hand in this month, each counted or not, with the reason.
+function calcSpends(alerts, manual, emis, skips, month, udhar) {
+  var moved = new Set(emis.filter(function (e) { return e.txn && e.removed !== true; }).map(function (e) { return e.txn; }));
+  var k = sets(skips);
+  return alerts.concat(own(manual, handOut, alerts)
+    .map(function (m) { return Object.assign({}, m, {card: m.card || 'Added by hand', time: m.date + 'T06:30:00Z', hand: true}); }))
+    .filter(function (r) { return Number(r.amount) > 0; })
+    .map(function (r) {
+      // What you typed yourself is your call; a row from an SMS is bank data and takes the rules like a bank mail.
+      var rule = (r.hand && !smsRow(r)) || k.kept.has(r.id) ? null : ruleOut(r, emis);
+      var line = moved.has(r.id) ? 'emi' : k.skipped.has(r.id) ? 'skipped' : rule ? rule[1] : 'spend';
+      var b = billed(r, line, moved.has(r.id) ? 'moved to EMI' : k.skipped.has(r.id) ? 'left out by you' : rule ? rule[0] : /to check$/.test(r.name) ? 'the alert names no shop' : '', month);
+      return b && {id: r.id, ref: String(r.ref || ''), date: r.date, time: String(r.time), name: String(r.name), card: String(r.card || ''), amount: Number(r.amount), line: b[0], counted: b[0] === 'spend', why: b[1], hand: !!r.hand};
+    })
+    .filter(Boolean)
+    .reduce(function (out, r) { return out.concat(withUdhar(r, tagsOf(udhar), {spend: true, skipped: true})); }, [])
+    .concat(handUdhar(udhar, month, true))
+    .sort(function (a, b) { return b.time.localeCompare(a.time); });
+}
+// Money that came in this month (bank credits and what you added by hand), each counted or not, with the reason.
+function calcCredits(credits, manual, skips, month, udhar) {
+  var k = sets(skips);
+  return credits.concat(own(manual, handIn, credits)
+    .map(function (m) { return Object.assign({}, m, {card: m.card || 'Added by hand', time: m.date + 'T06:30:00Z', hand: true}); }))
+    .filter(function (r) { return String(r.date).slice(0, 7) === month && Number(r.amount) > 0; })
+    .map(function (r) {
+      var rule = (r.hand && !smsRow(r)) || k.kept.has(r.id) ? null : ruleIn(r);
+      var line = k.skipped.has(r.id) ? 'skipped' : rule ? rule[1] : 'in';
+      var why = k.skipped.has(r.id) ? 'left out by you' : rule ? rule[0] : /to check$/.test(r.name) ? 'the alert names no sender' : '';
+      return {id: r.id, ref: String(r.ref || ''), date: r.date, time: String(r.time), name: String(r.name), card: String(r.card || ''), amount: Number(r.amount), line: line, counted: line === 'in', why: why, came: true, hand: !!r.hand};
+    })
+    .reduce(function (out, r) { return out.concat(withUdhar(r, tagsOf(udhar), {in: true, skipped: true})); }, [])
+    .concat(handUdhar(udhar, month, false))
+    .sort(function (a, b) { return b.time.localeCompare(a.time); });
+}
+// ---- Udhar: money lent to or borrowed from people. It is never spending or
+// income: a bank payment tagged as udhar leaves Spent or Came in for its own line, so the month's left doesn't change,
+// only where it shows. Lent and paid back are money out to a person; borrowed and got back money in from one.
+var OUT_KINDS = {lent: true, paid_back: true};
+var KIND_LABEL = {lent: 'You lent', borrowed: 'You borrowed', got_back: 'Paid you back', paid_back: 'You paid back'};
+function tagsOf(udhar) { return (udhar || []).filter(function (u) { return u.removed !== true && u.txn; }); }
+// A tag finds its row by the row's id or its bank reference (which copy of a twice-mailed payment shows can change).
+// Only a row on spending, money in, or left out by you can be udhar: family, investments, EMIs and your own transfers
+// keep theirs. The tagged part moves to the udhar line; the rest, if any, stays where it was.
+function withUdhar(r, tags, open) {
+  var t = tags.filter(function (u) { return u.txn === r.id || (u.ref && r.ref && u.ref === r.ref); });
+  // On next month's bill it becomes udhar there; here it only says so, and a tap opens the tag instead of adding a second.
+  if (t.length && r.line === 'next') return [Object.assign({}, r, {why: 'udhar, counts next month', udhar: t[0].id, pid: t[0].pid, ukind: t[0].kind})];
+  if (!t.length || !open[r.line]) return [r];
+  var amt = Math.min(r.amount, t.reduce(function (s, u) { return s + Number(u.amount); }, 0));
+  var part = Object.assign({}, r, {id: r.id + '~u', amount: amt, line: 'udhar', counted: false, why: 'udhar', udhar: t[0].id, pid: t[0].pid, ukind: t[0].kind});
+  return r.amount - amt < 0.5 ? [part] : [part, Object.assign({}, r, {amount: Math.round((r.amount - amt) * 100) / 100})];
+}
+// Udhar added by hand counts in its month only when you say it moved money the app can't see (budget: true); opening
+// balances and cash from an ATM withdrawal already counted as spending don't.
+function handUdhar(udhar, month, out) {
+  return (udhar || []).filter(function (u) {
+    return u.removed !== true && !u.txn && u.budget === true && String(u.date).slice(0, 7) === month && !!OUT_KINDS[u.kind] === out;
+  }).map(function (u) {
+    return {id: 'u~' + u.id, ref: '', date: u.date, time: u.date + 'T06:30:00Z', name: 'Udhar', card: 'Added by hand', amount: Number(u.amount),
+      line: 'udhar', counted: false, why: 'udhar', came: !out, hand: true, udhar: u.id, pid: u.pid, ukind: u.kind};
+  });
+}
+// Who owes whom, over every month. Above zero they owe you, below zero you owe them; the two totals are added up apart,
+// never netted between people.
+function calcUdhar(people, udhar) {
+  var map = new Map();
+  var get = function (pid, name) {
+    if (!map.has(pid)) map.set(pid, {pid: pid, name: name, out: 0, back: 0, entries: [], last: ''});
+    return map.get(pid);
+  };
+  (people || []).filter(function (x) { return x.removed !== true; }).forEach(function (x) { get(x.id, String(x.name)); });
+  (udhar || []).filter(function (u) { return u.removed !== true && map.has(u.pid); }).forEach(function (u) {
+    var x = map.get(u.pid);
+    if (OUT_KINDS[u.kind]) x.out += Number(u.amount); else x.back += Number(u.amount);
+    x.entries.push(u);
+    if (String(u.date) > x.last) x.last = String(u.date);
+  });
+  var list = Array.from(map.values()).map(function (x) {
+    x.net = Math.round((x.out - x.back) * 100) / 100;
+    x.entries.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    return x;
+  }).filter(function (x) { return x.net !== 0 || x.entries.length; })
+    .sort(function (a, b) { return (b.net > 0) - (a.net > 0) || (a.net === 0) - (b.net === 0) || Math.abs(b.net) - Math.abs(a.net); });
+  return {people: list, owedToYou: list.reduce(function (s, x) { return s + Math.max(0, x.net); }, 0),
+    youOwe: list.reduce(function (s, x) { return s + Math.max(0, -x.net); }, 0)};
+}
+// EMIs whose first month is on or before this month and last month on or after it.
+function calcEmis(emis, month) {
+  var span = function (a, b) { return (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7)); };
+  return emis
+    .filter(function (e) { return e.removed !== true && String(e.from) <= month && (!e.to || String(e.to) >= month); })
+    .map(function (e) { return {id: e.id, name: String(e.name), monthly: Number(e.monthly) || 0, day: Number(e.day) || null, starts: String(e.from || ''), ends: e.to || '',
+      nth: e.to ? span(String(e.from), month) + 1 : 0, of: e.to ? span(String(e.from), e.to) + 1 : 0}; }) // a row runs from its first EMI to its last
+    .sort(function (a, b) { return b.monthly - a.monthly; });
+}
+// The month starts from salary. Family and investments take their plan until more than that has actually gone, net of what
+// came back; then the actual. EMIs and fixed costs and spending come off, and money in goes back on.
+function calcMonth(emisNow, spends, credits, now) {
+  var sum = function (list) { return Math.round(list.reduce(function (s, r) { return s + (r.monthly !== undefined ? r.monthly : r.amount); }, 0)); };
+  var on = function (list, line) { return list.filter(function (r) { return r.line === line; }); };
+  var family = Math.max(ME.family, sum(on(spends, 'family')) - sum(on(credits, 'family'))), invest = Math.max(ME.invest, sum(on(spends, 'invest')) - sum(on(credits, 'invest')));
+  var budget = ME.salary - family - invest;
+  var emis = sum(emisNow), spent = sum(on(spends, 'spend')), received = sum(on(credits, 'in'));
+  var udharOut = sum(on(spends, 'udhar')), udharIn = sum(on(credits, 'udhar'));
+  var borrowed = sum(on(credits, 'udhar').filter(function (r) { return r.ukind === 'borrowed'; }));
+  var last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+  var daysLeft = last - now.getUTCDate() + 1, left = budget - emis - spent + received - udharOut + udharIn;
+  return {salary: ME.salary, family: family, invest: invest, budget: budget, emis: emis, spent: spent, received: received, udharOut: udharOut, udharIn: udharIn, borrowed: borrowed, left: left,
+    days_left: daysLeft, per_day: left > 0 ? Math.floor(left / daysLeft) : 0};
+}
+// Everything debited and credited this month, split by the line each one counts on.
+var OUT_LINES = [['spend', 'spending'], ['family', 'to family'], ['invest', 'invested'], ['emi', 'in EMIs and fixed costs'], ['udhar', 'udhar given or paid back'],
+  ['next', 'on next month\'s card bills'], ['internal', 'card bills and own transfers'], ['skipped', 'left out by you']];
+var IN_LINES = [['in', 'counted'], ['family', 'from family'], ['invest', 'from investments'], ['udhar', 'udhar borrowed or got back'], ['internal', 'own transfers and returns'], ['skipped', 'left out by you']];
+function calcFlow(spends, credits, month) {
+  spends = spends.filter(function (r) { return String(r.date).slice(0, 7) === month; }); // debited this month: last month's on this bill aren't
+  var split = function (list, lines) {
+    return lines.map(function (l) { return [l[1], list.filter(function (r) { return r.line === l[0]; }).reduce(function (s, r) { return s + r.amount; }, 0)]; })
+      .filter(function (p) { return p[1] > 0; });
+  };
+  var total = function (list) { return list.reduce(function (s, r) { return s + r.amount; }, 0); };
+  var ins = split(credits, IN_LINES), counted = ins.filter(function (p) { return p[0] === 'counted'; })[0];
+  return {inTotal: total(credits), inCounted: counted ? counted[1] : 0, inParts: ins, outTotal: total(spends), out: split(spends, OUT_LINES)};
+}
+// Counted spends added up by shop, biggest first. A name that only adds words to a shorter one (Blinkit Commerce Private
+// after Blinkit) is the same shop, and a UPI payee whose handle the bank starred out joins the shop whose name ends like it.
+// A shop's name in lower case and plain words, without a gateway's "XYZ*" prefix.
+function shopKey(s) { return String(s).toLowerCase().replace(/^[a-z]{1,8}\s*\*\s*/, '').replace(/[^a-z0-9@]+/g, ' ').trim(); }
+// Counted spending by category: your own choice for the shop (kept on the server), else a first guess by its name.
+var UNSORTED = 'Not sorted yet';
+var CATS = ['Food and dining', 'Groceries', 'Shopping', 'Travel and transport', 'Fuel', 'Bills and utilities', 'Subscriptions', 'Health', 'Entertainment', 'Sent to people', 'Cash', 'Other'];
+var GUESS = [
+  ['Groceries', /blinkit|blink comme|zepto|instamart|\bgroce|bigbasket|big basket|d-?mart\b|avenue supermart|jiomart|kirana|supermarket|provision|country delight|mother dairy|licious/i],
+  ['Fuel', /petrol|\bfuel|hpcl|bpcl|iocl|indian ?oil|bharat petro|hindustan petro|filling station/i],
+  ['Food and dining', /swiggy|zomato|eternal|eatclub|domino|pizza|mcdonald|\bkfc\b|burger|starbucks|\bcafe\b|coffee|restaurant|bakery|biryani|sweets|dhaba|chaayos|haldiram|\btea\b|foods?\b|kitchen/i],
+  ['Subscriptions', /netflix|spotify|youtube|google ?(play|one)|apple\.com|apple ?(services|media)|itunes|hotstar|prime video|openai|chatgpt|anthropic|claude|linkedin|microsoft|adobe|canva|github/i],
+  ['Entertainment', /bookmyshow|\bpvr|inox|cinema|movies|district|playstation|\bsteam|\bgames?\b/i],
+  ['Travel and transport', /\buber|\bola\b|olacabs|rapido|irctc|\bmetro\b|dmrc|makemytrip|ibibo|redbus|indigo|interglobe|air india|yatra|cleartrip|ixigo|fastag|\btoll|parking|\boyo\b|airbnb|agoda|booking\.com/i],
+  ['Bills and utilities', /airtel|\bjio\b|reliance jio|vodafone|vi prepaid|bsnl|electric|bijli|vidyut|dhbvn|\bbses|tata power|\bigl\b|gas\b|broadband|recharge|insurance|\blic\b|\backo\b|nobroker|\brent\b|mygate/i],
+  ['Health', /pharma|apollo|medic|hospital|clinic|\b1mg|netmeds|dental|diagnost|cult\.?fit|\bgym\b|fitness/i],
+  ['Shopping', /amazon|amzn|flipkart|myntra|\bajio|meesho|nykaa|tata ?cliq|decathlon|croma|reliance|uniqlo|\bzara\b|\bikea|lifestyle|westside|lenskart/i],
+  ['Cash', /cash withdrawal|\batm\b/i]
+];
+function catOf(name, cats) { return (cats || {})[shopKey(name)] || (GUESS.filter(function (g) { return g[1].test(name); })[0] || [UNSORTED])[0]; }
+function calcCats(spends, cats) {
+  var m = new Map();
+  spends.filter(function (r) { return r.counted; }).forEach(function (r) {
+    var k = shopKey(r.name), c = catOf(r.name, cats);
+    if (!m.has(c)) m.set(c, {name: c, amount: 0, shops: new Map()});
+    var x = m.get(c), s = x.shops.get(k) || {name: r.name.replace(/^[a-z]{1,8}\s*\*\s*/i, ''), amount: 0};
+    x.amount += r.amount; s.amount += r.amount; x.shops.set(k, s);
+  });
+  return Array.from(m.values()).map(function (x) {
+    return {name: x.name, amount: Math.round(x.amount * 100) / 100,
+      shops: Array.from(x.shops.values()).sort(function (a, b) { return b.amount - a.amount; }).map(function (s) { return s.name; })};
+  }).sort(function (a, b) { return (a.name === UNSORTED) - (b.name === UNSORTED) || b.amount - a.amount; });
+}
+function calcShops(spends) {
+  var key = shopKey;
+  var upi = function (name) { return /^UPI (\S+)@\S+$/.exec(name); };
+  var groups = new Map();
+  var add = function (k, r) {
+    if (!groups.has(k)) groups.set(k, {key: k, shop: r.name.replace(/^[a-z]{1,8}\s*\*\s*/i, ''), count: 0, amount: 0, last: ''});
+    var g = groups.get(k);
+    g.count += 1; g.amount += r.amount;
+    if (r.date > g.last) g.last = r.date;
+  };
+  var rows = spends.filter(function (r) { return r.counted; });
+  rows.filter(function (r) { return !upi(r.name); }).map(function (r) { return [key(r.name), r]; })
+    .sort(function (a, b) { return a[0].length - b[0].length; })
+    .forEach(function (p) { add(Array.from(groups.keys()).filter(function (x) { return p[0] === x || p[0].indexOf(x + ' ') === 0; })[0] || p[0], p[1]); });
+  rows.filter(function (r) { return upi(r.name); }).forEach(function (r) {
+    var tail = upi(r.name)[1].toLowerCase();
+    var g = tail.length >= 3 && Array.from(groups.values()).filter(function (x) { return x.key.split(' ')[0].slice(-tail.length) === tail; })
+      .sort(function (a, b) { return b.amount - a.amount; })[0];
+    add(g ? g.key : key(r.name), r);
+  });
+  return Array.from(groups.values()).map(function (g) { return Object.assign({}, g, {amount: Math.round(g.amount * 100) / 100}); })
+    .sort(function (a, b) { return b.amount - a.amount; });
+}
+// Counted spending per day of the month, and per card.
+function calcDaily(spends, month, lastDay) {
+  var days = [];
+  for (var i = 1; i <= lastDay; i++) days.push({date: month + '-' + (i < 10 ? '0' : '') + i, amount: 0, count: 0});
+  // A spend from last month on this month's bill counts in the month, not on any of its days.
+  spends.filter(function (s) { return s.counted && s.date.slice(0, 7) === month; }).forEach(function (s) { var d = days[+s.date.slice(8, 10) - 1]; if (d) { d.amount += s.amount; d.count += 1; } });
+  return days;
+}
+function calcCards(spends) {
+  var m = {};
+  spends.filter(function (s) { return s.counted; }).forEach(function (s) { m[s.card] = (m[s.card] || 0) + s.amount; });
+  return Object.keys(m).map(function (k) { return {name: k, amount: m[k]}; }).sort(function (a, b) { return b.amount - a.amount; });
+}
+// One EMI or fixed cost's story: the purchase it came from (its txn), each month from its first EMI to its last with
+// the payment seen for it, and every payment whose bank name holds one of its words ("WHEELS FINANCE" finds
+// WHEELSFINANCE LTD). A payment belongs to the month whose due date is up to 20 days after it or 7 days before it.
+function calcEmiHistory(doc, alerts, month) {
+  var words = wordsOf(doc.match), seen = {};
+  var all = alerts.filter(function (a) { if (!a || seen[a.id]) return false; seen[a.id] = true; return true; });
+  var bought = doc.txn ? all.filter(function (a) { return a.id === doc.txn; })[0] || null : null;
+  var paid = all.filter(function (a) { return a.id !== doc.txn && named(a.name, words); })
+    .sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+  var used = {}, months = [], day = 86400000;
+  for (var m = String(doc.from), k = 1; doc.to && m <= doc.to; m = addMonths(m, 1), k++) {
+    var last = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+    var due = doc.day ? m + '-' + ('0' + Math.min(doc.day, last)).slice(-2) : '';
+    var hit = paid.filter(function (x) {
+      if (used[x.id]) return false;
+      var t = Date.parse(String(x.date).slice(0, 10)), d = Date.parse(due);
+      return due ? t >= d - 20 * day && t <= d + 7 * day : String(x.date).slice(0, 7) === m;
+    })[0];
+    if (hit) used[hit.id] = true;
+    months.push({ym: m, n: k, due: due, state: m < month ? 'past' : m === month ? 'now' : 'next', paid: hit || null});
+  }
+  return {bought: bought, months: months, payments: paid.slice().reverse(), other: paid.filter(function (x) { return !used[x.id]; })};
+}
+// EMIs and fixed costs for each of the next n months: a fixed cost is a row with no last month.
+function calcAhead(emis, from, n) {
+  var out = [];
+  for (var i = 0; i < n; i++) {
+    var m = addMonths(from, i), rows = calcEmis(emis, m);
+    out.push({month: m, emi: rows.filter(function (r) { return r.ends; }).reduce(function (s, r) { return s + r.monthly; }, 0),
+      fixed: rows.filter(function (r) { return !r.ends; }).reduce(function (s, r) { return s + r.monthly; }, 0)});
+  }
+  return out;
+}
+// </calc>
+
+// ---------- this phone's storage ----------
+// The link and the last numbers stay in this browser, so the app opens at once and offline. S.key is "<server>~<key>".
+var STANDALONE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function stored(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function store(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+function exec() { return 'https://script.google.com/macros/s/' + S.key.split('~')[0] + '/exec'; }
+function myLink() { return location.origin + location.pathname + '#s=' + S.key.split('~')[0] + '&k=' + S.key.split('~')[1]; }
+function keep() { store('lts-last', JSON.stringify({key: S.key, at: S.at, d: S.d, hist: S.hist})); }
+
+// ---------- talking to the server ----------
+// A plain-text POST with no cookies: no preflight, and Google's reply lets any page read it. With cookies, Chrome on an
+// Android phone signed in to Google gets an error page instead.
+function run(action, data) {
+  return fetch(exec(), {method: 'POST', credentials: 'omit', body: JSON.stringify({k: S.key.split('~')[1], action: action, data: data || {}})})
+    .then(function (r) { return r.json(); })
+    .then(function (r) {
+      if (!r) throw new Error('empty reply');
+      if (r.error) { var e = new Error(r.error); e.bad = !!r.bad; throw e; }
+      return r;
+    });
+}
+// A save's reply can come back before an older load's: the store with the higher revision wins.
+function newer(st) { return !S.d || !S.d.store || (st.rev || 0) >= (S.d.store.rev || 0); }
+function load() {
+  if (S.loading || !S.key) return;
+  S.loading = true; stamp();
+  var key = S.key;
+  run('load').then(function (r) {
+    S.loading = false;
+    if (key !== S.key) return load();
+    if (!newer(r.store)) r.store = S.d.store;
+    S.d = r; S.at = r.stale ? Date.parse(r.stale) : Date.now(); store('lts-k', S.key); keep(); render();
+    if (!r.store.me && !S.asked) { S.asked = true; openMe(); } // first time: salary and cards
+    // Gmail hands over a busy month in parts, and its per-minute limit can pause it: the rest comes on a later call.
+    if (r.left || r.stale) setTimeout(load, r.stale ? 60000 : 30000);
+  }, function (e) {
+    S.loading = false; stamp();
+    if (e.message === 'link') {
+      S.keys = S.keys.filter(function (k) { return k !== key; });
+      if (S.keys.length) { S.key = S.keys[0]; return load(); } // the Home Screen app's own link may be older than the one pasted into it
+      store('lts-k', null); store('lts-last', null); S.d = null; S.key = ''; S.hist = {}; S.half = {s: key.split('~')[0]};
+      return gate(true);
+    }
+    var busy = /busy|quota/i.test(e.message);
+    if (busy) setTimeout(load, 60000);
+    if (S.d) return toast(busy ? 'Gmail is busy. Trying again in a minute.' : 'Couldn\'t refresh: ' + e.message);
+    var known = !!stored('lts-k');
+    $('wait').hidden = true; $('fail').hidden = false; $('gate').hidden = busy || known;
+    $('fail').textContent = busy ? 'Gmail is busy for a minute. The app will try again by itself.' : 'Couldn\'t load: ' + e.message + '. ' + (known ? 'Tap the refresh button to try again.'
+      : 'Check that the Web app URL ends in /exec and that its Who has access is Anyone, then paste it again.');
+  });
+}
+function save(action, data) {
+  var btns = document.querySelectorAll('.page-bar .go, #sheet button');
+  btns.forEach(function (b) { b.disabled = true; });
+  toast('Saving…', true);
+  run(action, data).then(function (r) {
+    btns.forEach(function (b) { b.disabled = false; });
+    S.draft = null;
+    if (newer(r.store)) { S.d.store = r.store; keep(); }
+    closeAll(); render(); toast(r.dup ? 'Already saved' : 'Saved');
+  }, function (e) {
+    btns.forEach(function (b) { b.disabled = false; });
+    if (/changed on another device/.test(e.message)) {
+      closeAll(); toast('That changed on another device. Here is the new copy.');
+      return run('data').then(function (r) { if (newer(r.store)) { S.d.store = r.store; keep(); } render(); }, function () {});
+    }
+    // No reply is not "not saved": the save may have landed. Saving again sends the same id, so it can't count twice.
+    toast(e.bad ? 'Not saved: ' + e.message : 'Couldn\'t confirm it saved. Tap Save again: it won\'t be added twice.');
+  });
+}
+
+// ---------- drawing ----------
+function snapMonth() { return S.d && S.d.now ? istOf(Date.parse(S.d.now)).toISOString().slice(0, 7) : thisMonth(); }
+function stamp() {
+  $('rl').classList.toggle('spin', S.loading);
+  if (S.loading && !S.d) { $('stamp').textContent = ''; return; }
+  if (!S.at) { $('stamp').textContent = ''; return; }
+  var t = istOf(S.at).toISOString(), d = t.slice(0, 10);
+  $('stamp').textContent = S.loading ? 'Refreshing…' : S.d && S.d.left ? 'Reading ' + S.d.left + ' more alerts…'
+    : S.d && !S.hist[addMonths(snapMonth(), -1)] ? 'Reading last month\'s card spends…'
+    : (S.d && S.d.stale ? 'Gmail is busy, showing ' : 'Updated ') + (d === today() ? '' : dayLabel(d) + ', ') + t.slice(11, 16);
+}
+function row(o) { // {name, detail, fig, figSmall, off, act, cls, chev}
+  var inner = '<span class="main"><span class="name">' + o.name + '</span>' + (o.detail ? '<span class="detail">' + o.detail + '</span>' : '') + '</span>' +
+    '<span class="fig' + (o.figCls ? ' ' + o.figCls : '') + '">' + (o.fig || '') + (o.figSmall ? '<small>' + o.figSmall + '</small>' : '') + '</span>' + (o.act ? '<span class="chev" aria-hidden="true"></span>' : '');
+  var cls = 'row' + (o.off ? ' off' : '') + (o.cls ? ' ' + o.cls : '');
+  return o.act ? '<button type="button" class="' + cls + '" data-act="' + esc(o.act) + '">' + inner + '</button>' : '<div class="' + cls + '">' + inner + '</div>';
+}
+function ranks(list, color, max) {
+  max = max || Math.max.apply(null, list.map(function (x) { return x.amount; }).concat(1));
+  return list.map(function (x) {
+    return '<div class="rank"><div class="rank-top"><span>' + esc(x.name) + '</span><span>' + inr(x.amount) + '</span></div>' +
+      (x.sub ? '<div class="rank-sub">' + esc(x.sub) + '</div>' : '') +
+      '<div class="rank-bar"><i style="width:' + (100 * x.amount / max).toFixed(1) + '%;background:' + color + '"></i></div></div>';
+  }).join('');
+}
+function compute() {
+  var d = S.d, month = snapMonth(), st = d.store;
+  useMe(st.me);
+  var now = month === thisMonth() ? istNow() : new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0, 12));
+  var prev = S.hist[addMonths(month, -1)] || {alerts: [], credits: []}; // its card spends after a statement are on this month's bills
+  var spends = calcSpends(d.alerts.concat(prev.alerts), st.spends, st.emis, st.skips, month, st.udhar);
+  var credits = calcCredits(d.credits || [], st.spends, st.skips, month, st.udhar);
+  var emisNow = calcEmis(st.emis, month);
+  return {month: month, now: now, spends: spends, credits: credits, emis: emisNow, m: calcMonth(emisNow, spends, credits, now), flow: calcFlow(spends, credits, month), shops: calcShops(spends),
+    udhar: calcUdhar(st.people, st.udhar)};
+}
+function render() {
+  if (!S.d) return;
+  if (!S.hist[addMonths(snapMonth(), -1)]) loadHistory([addMonths(snapMonth(), -1)]);
+  S.view = compute();
+  $('wait').hidden = true; $('fail').hidden = true; $('gate').hidden = true; $('tabs').hidden = $('gear').hidden = false;
+  ['overview', 'spends', 'emis', 'udhar', 'insights'].forEach(function (t) { $('v-' + t).hidden = t !== S.tab; });
+  document.querySelectorAll('#tabs button').forEach(function (b) { var on = b.dataset.tab === S.tab; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
+  $('title').textContent = {overview: MONTHS[+S.view.month.slice(5, 7) - 1], spends: 'Spends', emis: 'EMIs', udhar: 'Udhar', insights: 'Insights'}[S.tab];
+  $('trunc').hidden = !S.d.truncated;
+  ({overview: drawOverview, spends: drawSpends, emis: drawEmis, udhar: drawUdhar, insights: drawInsights})[S.tab]();
+  stamp();
+}
+
+function drawOverview() {
+  // Until last month's card spends on this month's bills are in, the figure would be too good: wait for them.
+  var ready = !!S.hist[addMonths(S.view.month, -1)] || !Object.keys(ME.days).length;
+  var v = S.view, r = v.m, over = ready && ME.salary > 0 && r.left < 0, room = r.budget + r.received + r.udharIn - r.udharOut;
+  $('hero').classList.toggle('over', over);
+  $('heroLabel').innerHTML = over
+    ? '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5 15 14H1z" opacity=".18"/><path d="M8 1.5 15 14H1zm0 4v4m0 2v.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Over budget'
+    : ME.salary ? 'Left to spend' : 'Spent so far';
+  $('figure').textContent = !ME.salary ? inr(r.spent) : ready ? inr(Math.abs(r.left)) : '…';
+  $('perDay').textContent = !ready ? 'Adding last month\'s card spends that are on this month\'s bills…'
+    : !ME.salary ? 'Add your salary in Settings (the sliders at the top) to see what is left.'
+    : over ? 'EMIs and fixed costs take ' + inr(r.emis) + ' and spending ' + inr(r.spent) + ', of ' + inr(room) + ' for the month.'
+    : inr(r.per_day) + ' a day for the ' + r.days_left + ' days left' + (r.borrowed ? ', counting ' + inr(r.borrowed) + ' you borrowed' : '');
+  var total = Math.max(room, r.emis + r.spent) || 1, w = function (x) { return (100 * Math.max(0, x) / total).toFixed(2) + '%'; };
+  $('meter').innerHTML = '<i style="width:' + w(Math.min(r.emis, total)) + ';background:var(--emi)"></i><i style="width:' + w(r.spent) + ';background:var(--spent)"></i>';
+  $('meter').setAttribute('aria-label', 'EMIs and fixed costs ' + inr(r.emis) + ', spent ' + inr(r.spent) + ', budget ' + inr(room));
+  $('meterKey').innerHTML = '<li><i class="sw" style="background:var(--emi)"></i>EMIs and fixed costs</li><li><i class="sw" style="background:var(--spent)"></i>Spent</li>' +
+    (over ? '<li><i class="key-line"></i>Budget</li>' : '<li><i class="sw" style="background:var(--track)"></i>Left</li>');
+  $('mark').hidden = !over;
+  if (over) $('mark').style.left = w(room);
+  // A planned line says what actually went out and came back this month, and whether the net has passed the plan.
+  var total = function (list, ln) { return list.filter(function (x) { return x.line === ln; }).reduce(function (s, x) { return s + x.amount; }, 0); };
+  var later = total(v.spends, 'next'); // card spends after a statement: next month's
+  var carried = v.spends.reduce(function (a, s) { return a + (s.counted && s.date.slice(0, 7) !== v.month ? s.amount : 0); }, 0); // last month's on this bill
+  var line = function (ln, plan, sent, back) {
+    var o = total(v.spends, ln), b = total(v.credits, ln), net = o - b;
+    var moved = o || b ? [o ? inr(o) + ' ' + sent : '', b ? inr(b) + ' ' + back : ''].filter(Boolean).join(', ') : 'Nothing yet';
+    return moved + (net > plan ? (plan ? ': ' + inr(net - plan) + ' over the ' + inr(plan) + ' plan' : '') : ', ' + inr(plan) + ' planned');
+  };
+  $('sum').innerHTML =
+    row({name: 'Salary', detail: r.salary ? 'The month starts here' : 'Tap to set it', fig: inr(r.salary), act: r.salary ? '' : 'me:'}) +
+    (r.family ? row({name: 'To family', detail: esc(line('family', ME.family, 'sent', 'came back')), fig: '− ' + inr(r.family), act: 'seg:all'}) : '') +
+    (r.invest ? row({name: 'Invested', detail: esc(line('invest', ME.invest, 'invested', 'taken out')), fig: '− ' + inr(r.invest), act: 'seg:all'}) : '') +
+    row({name: 'EMIs and fixed costs', detail: v.emis.length + ' this month', fig: '− ' + inr(r.emis), act: 'tab:emis'}) +
+    row({name: 'Spent', detail: v.spends.filter(function (s) { return s.counted; }).length + ' spends so far' + (carried ? ', with ' + inr(carried) + ' from ' + MONTHS[+addMonths(v.month, -1).slice(5, 7) - 1] + ' on this month\'s card bills' : '')
+      + (later ? '; ' + inr(later) + ' spent since the statements counts in ' + MONTHS[+addMonths(v.month, 1).slice(5, 7) - 1] : ''),
+      fig: '− ' + inr(r.spent), act: 'tab:spends'}) +
+    (r.udharOut || r.udharIn ? row({name: 'Udhar', detail: esc([r.udharOut ? inr(r.udharOut) + ' given or paid back' : '', r.udharIn ? inr(r.udharIn) + ' borrowed or got back' : ''].filter(Boolean).join(', ')),
+      fig: (r.udharOut >= r.udharIn ? '− ' : '+ ') + inr(Math.abs(r.udharOut - r.udharIn)), figCls: r.udharIn > r.udharOut ? 'in' : '', act: 'tab:udhar'}) : '') +
+    row({name: 'Came in', detail: r.received ? 'Every credit counts, added back' : 'Nothing yet this month', fig: '+ ' + inr(r.received), figCls: r.received ? 'in' : '', act: 'seg:in'}) +
+    (ME.salary ? row({name: over ? 'Over budget' : 'Left to spend', fig: inr(Math.abs(r.left)), cls: 'total'}) : '');
+  var f = v.flow;
+  var inDetail = f.inParts.map(function (p) { return inr(p[1]) + ' ' + p[0]; }).join(', ') || 'Nothing yet';
+  var outDetail = f.out.map(function (p) { return inr(p[1]) + ' ' + p[0]; }).join(', ') || 'Nothing yet';
+  $('flow').innerHTML = row({name: 'Credited', detail: esc(inDetail), fig: '+ ' + inr(f.inTotal, true), figCls: 'in', act: 'seg:in'}) +
+    row({name: 'Debited', detail: esc(outDetail), fig: inr(f.outTotal, true), act: 'seg:all'});
+  var top = v.shops.slice(0, 5).map(function (g) { return {name: nice(g.shop), amount: g.amount, sub: g.count === 1 ? '1 spend, ' + dayLabel(g.last) : g.count + ' spends, last ' + dayLabel(g.last)}; });
+  $('topShops').innerHTML = top.length ? ranks(top, 'var(--spent)', v.shops[0].amount) : '<p class="empty">No spending yet this month.</p>';
+}
+
+function drawSpends() {
+  var v = S.view, body = '';
+  document.querySelectorAll('#spendSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.s === S.seg); b.setAttribute('aria-selected', String(b.dataset.s === S.seg)); });
+  if (S.seg === 'shops') {
+    var list = v.shops.map(function (g) { return {name: nice(g.shop), amount: g.amount, sub: g.count === 1 ? '1 spend, ' + dayLabel(g.last) : g.count + ' spends, last ' + dayLabel(g.last)}; });
+    body = '<div class="section-head"><h2>' + inr(v.m.spent) + ' spent</h2><button type="button" class="pill" data-add>Add</button></div>' +
+      '<div class="panel">' + (list.length ? ranks(list, 'var(--spent)') : '<p class="empty">No spending yet this month.</p>') + '</div>';
+    $('spendFoot').textContent = 'Shops show spending. Money to family, investments and EMI payments count on their own lines (see Every spend). Cash and anything your bank sends no alert for: add it with Add.';
+  } else {
+    var rows = S.seg === 'in' ? v.credits : v.spends, days = {}, order = [];
+    rows.forEach(function (r) { if (!days[r.date]) { days[r.date] = []; order.push(r.date); } days[r.date].push(r); });
+    body = '<div class="section-head"><h2>' + (S.seg === 'in' ? '+ ' + inr(v.m.received) + ' counted' : inr(v.m.spent) + ' spent') + '</h2><button type="button" class="pill" data-add>Add</button></div>' +
+      '<div class="panel">' + (order.length ? order.map(function (date) {
+        var list = days[date], tot = list.filter(function (r) { return r.counted; }).reduce(function (s, r) { return s + r.amount; }, 0);
+        return '<div class="day-head"><span>' + (date === today() ? 'Today' : weekday(date) + ', ' + dayLabel(date)) + '</span><span class="num">' + (S.seg === 'in' ? '+ ' : '') + inr(tot) + '</span></div>' +
+          list.map(function (r) {
+            var out = r.line === 'internal' || r.line === 'skipped'; // only these count nowhere
+            var why = r.line === 'udhar' ? KIND_LABEL[r.ukind].toLowerCase() + ', udhar with ' + who(r.pid) : r.why;
+            return row({name: esc(r.hand && r.udhar ? 'Udhar with ' + who(r.pid) : nice(r.name)), detail: esc(why ? r.card + ', ' + why : r.card), fig: (r.came ? '+ ' : '') + inr(r.amount, true),
+              figCls: r.came && !out && r.line !== 'next' ? 'in' : '', off: out, cls: r.line === 'next' ? 'later' : '', act: (r.came ? 'in:' : 'out:') + r.id});
+          }).join('');
+      }).join('') : '<p class="empty">' + (S.seg === 'in' ? 'Nothing has come in this month.' : 'Nothing has gone out this month.') + '</p>') + '</div>';
+    $('spendFoot').textContent = S.seg === 'in'
+      ? 'Every credit counts: money in is added back, money from family or investments counts on those lines. Your own transfers, salary and card bill payments stay out. A refund your bank sends no alert for: add it with Add.'
+      : 'Tap a row to change how it counts. Every debit counts: spending here, money to family, investments and EMI payments on their own lines. Greyed rows are card bill payments and your own transfers, which would count the same money twice, or ones you left out. ' +
+        'A card spend from the card\'s statement day on is on next month\'s bill, so it counts next month: greyed here, counted there.';
+  }
+  $('spendBody').innerHTML = body;
+}
+
+function who(pid) { var x = S.view && S.view.udhar.people.filter(function (p) { return p.pid === pid; })[0]; return x ? x.name : 'someone'; }
+function drawUdhar() {
+  var u = S.view.udhar, owe = u.people.filter(function (p) { return p.net > 0; }), mine = u.people.filter(function (p) { return p.net < 0; });
+  var count = function (l) { return l.length === 1 ? '1 person' : l.length + ' people'; };
+  var list = u.people.map(function (p) {
+    var state = p.net > 0 ? 'Owes you' : p.net < 0 ? 'You owe' : 'Settled';
+    return row({name: esc(p.name), detail: esc(state + ', ' + p.entries.length + (p.entries.length === 1 ? ' entry' : ' entries')), fig: inr(Math.abs(p.net), true), figCls: p.net > 0 ? 'in' : '', off: p.net === 0, act: 'person:' + p.pid});
+  }).join('');
+  $('udharBody').innerHTML = '<div class="section"><div class="panel">' +
+    row({name: 'People owe you', detail: owe.length ? count(owe) : 'Nobody', fig: inr(u.owedToYou, true), figCls: u.owedToYou ? 'in' : ''}) +
+    row({name: 'You owe', detail: mine.length ? count(mine) : 'Nobody', fig: inr(u.youOwe, true)}) + '</div></div>' +
+    '<div class="section"><div class="section-head"><h2>People</h2></div><div class="panel">' + (list || '<p class="empty">No udhar yet. Add what someone owes you, or what you owe.</p>') + '</div></div>';
+  $('udharFoot').textContent = 'Udhar isn\'t spending or income. Tap a payment in Spends and choose This is udhar: it moves to its own line, so Spent and Came in stay true.';
+}
+
+function drawEmis() {
+  var v = S.view, emi = v.emis.filter(function (e) { return e.ends; }), fixed = v.emis.filter(function (e) { return !e.ends; });
+  var sum = function (l) { return l.reduce(function (s, e) { return s + e.monthly; }, 0); };
+  var item = function (e) {
+    var bits = e.ends && e.starts === e.ends ? 'Due ' + (e.day ? 'on ' + e.day + ' ' : 'in ') + monthYear(e.ends)
+      : [e.of > 1 ? 'EMI ' + e.nth + ' of ' + e.of : '', e.day ? 'due on the ' + ordinal(e.day) : '', e.ends ? 'last in ' + monthYear(e.ends) : ''].filter(Boolean).join(', ');
+    return row({name: esc(e.name), detail: esc(bits.charAt(0).toUpperCase() + bits.slice(1)), fig: inr(e.monthly, true), act: 'emiview:' + e.id});
+  };
+  $('emiBody').innerHTML =
+    '<div class="section-head"><h2>' + inr(sum(v.emis)) + ' this month</h2></div>' +
+    '<div class="section-head" style="margin-top:14px"><h2 style="font-size:15px;color:var(--ink2)">EMIs</h2><span class="aside">' + inr(sum(emi)) + '</span></div>' +
+    '<div class="panel">' + (emi.length ? emi.map(item).join('') : '<p class="empty">No EMIs this month.</p>') + '</div>' +
+    '<div class="section-head" style="margin-top:22px"><h2 style="font-size:15px;color:var(--ink2)">Fixed costs</h2><span class="aside">' + inr(sum(fixed)) + '</span></div>' +
+    '<div class="panel">' + (fixed.length ? fixed.map(item).join('') : '<p class="empty">No fixed costs.</p>') + '</div>';
+}
+
+// ---------- charts: hand-drawn SVG, thin marks, hairline grid, a tooltip on each mark and a table twin ----------
+function niceMax(v) { if (v <= 0) return 1; var p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; }
+function barPath(x, y, w, h) { // 4px round at the data end, square at the baseline
+  var r = Math.min(4, w / 2, h);
+  return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+}
+// items: [{tick, parts: [{v, color}], tip, table}]; o: {height, legend, grouped (parts side by side, not stacked)}
+function columnChart(host, items, o) {
+  var W = Math.max(260, host.clientWidth - 24), H = o.height || 170, L = 44, B = 22, T = 10, n = items.length, G = !!o.grouped;
+  var tot = function (it) { var v = it.parts.map(function (p) { return p.v; }); return G ? Math.max.apply(null, v.concat(0)) : v.reduce(function (s, x) { return s + x; }, 0); };
+  var max = niceMax(Math.max.apply(null, items.map(tot).concat(0)));
+  var step = (W - L) / n, bw = G ? Math.max(3, Math.min(16, step * 0.34)) : Math.max(3, Math.min(24, step * 0.62)), y = function (v) { return T + (H - T - B) * (1 - v / max); };
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(o.label) + '"><g class="grid">';
+  [0, 0.5, 1].forEach(function (f) { var yy = y(max * f).toFixed(1); s += '<line x1="' + L + '" x2="' + W + '" y1="' + yy + '" y2="' + yy + '"/><text x="' + (L - 6) + '" y="' + (+yy + 4) + '" text-anchor="end">' + short(max * f) + '</text>'; });
+  s += '</g>';
+  items.forEach(function (it, i) {
+    var cx = L + step * i + step / 2, x = cx - bw / 2, base = 0, segs = it.parts.filter(function (p) { return p.v > 0; });
+    s += '<g data-i="' + i + '">';
+    if (G) { // side by side with a 2px surface gap
+      var x0 = cx - (it.parts.length * bw + (it.parts.length - 1) * 2) / 2;
+      it.parts.forEach(function (p, j) { var y0 = y(p.v), h = y(0) - y0; if (h > 0) s += '<path class="bar" d="' + barPath(x0 + j * (bw + 2), y0, bw, h) + '" fill="' + p.color + '"/>'; });
+    } else segs.forEach(function (p, j) {
+      var y0 = y(base + p.v), h = y(base) - y0 - (j ? 2 : 0); // 2px surface gap between stacked parts
+      if (h > 0) s += j === segs.length - 1 ? '<path class="bar" d="' + barPath(x, y0, bw, h) + '" fill="' + p.color + '"/>' : '<rect class="bar" x="' + x + '" y="' + y0 + '" width="' + bw + '" height="' + h + '" fill="' + p.color + '"/>';
+      base += p.v;
+    });
+    if (it.tick) s += '<text x="' + cx + '" y="' + (H - 6) + '" text-anchor="middle">' + esc(it.tick) + '</text>';
+    s += '<rect class="hit" x="' + (L + step * i) + '" y="0" width="' + step + '" height="' + H + '"/></g>';
+  });
+  s += '<line class="axis" x1="' + L + '" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '" stroke="var(--ink3)"/></svg>';
+  var legend = o.legend ? '<ul class="legend" style="margin:0 4px 8px">' + o.legend.map(function (l) { return '<li><i class="sw" style="background:' + l[1] + '"></i>' + esc(l[0]) + '</li>'; }).join('') + '</ul>' : '';
+  host.innerHTML = '<div class="chart">' + legend + s + '<div class="tip" hidden></div></div>' + (o.note ? '<p class="chart-note">' + o.note + '</p>' : '') +
+    '<div style="padding:0 12px 10px"><button type="button" class="link" data-table>Show as a table</button></div><table class="tbl" hidden><thead><tr>' +
+    o.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    items.map(function (it) { return '<tr>' + it.table.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
+  var chart = host.querySelector('.chart'), tip = host.querySelector('.tip'), svg = host.querySelector('svg');
+  var showTip = function (g) {
+    var i = +g.dataset.i, it = items[i];
+    host.querySelectorAll('.bar.lit').forEach(function (b) { b.classList.remove('lit'); });
+    g.querySelectorAll('.bar').forEach(function (b) { b.classList.add('lit'); });
+    tip.innerHTML = it.tip; tip.hidden = false;
+    // Measured against the card (an svg has no offsetLeft, which once left the tip at the card's left edge, cut off),
+    // then kept inside it: centred over the column where it fits, else against the nearer edge.
+    var cb = chart.getBoundingClientRect(), sb = svg.getBoundingClientRect(), sx = sb.width / W, sy = sb.height / H;
+    var tw = tip.offsetWidth, th = tip.offsetHeight, cw = chart.clientWidth;
+    var cx = (L + step * i + step / 2) * sx + sb.left - cb.left, top = y(tot(it)) * sy + sb.top - cb.top - th - 8;
+    tip.style.left = Math.max(4, Math.min(cw - tw - 4, cx - tw / 2)) + 'px'; tip.style.top = Math.max(4, top) + 'px';
+  };
+  svg.addEventListener('pointerdown', function (e) { var g = e.target.closest('g[data-i]'); if (g) showTip(g); });
+  svg.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') { var g = e.target.closest('g[data-i]'); if (g) showTip(g); } });
+  svg.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') { tip.hidden = true; host.querySelectorAll('.bar.lit').forEach(function (b) { b.classList.remove('lit'); }); } });
+}
+document.addEventListener('pointerdown', function (e) {
+  if (e.target.closest('.chart svg')) return;
+  document.querySelectorAll('.tip').forEach(function (t) { t.hidden = true; });
+  document.querySelectorAll('.bar.lit').forEach(function (b) { b.classList.remove('lit'); });
+});
+
+function drawInsights() {
+  var v = S.view, m = v.month, last = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+  var counted = v.spends.filter(function (s) { return s.counted; });
+  var daily = calcDaily(v.spends, m, last), upto = m === thisMonth() ? +today().slice(8, 10) : last;
+  var big = daily.slice().sort(function (a, b) { return b.amount - a.amount; })[0];
+  var avg = daily.reduce(function (s, d) { return s + d.amount; }, 0) / Math.max(1, upto); // this month's days only
+  $('kpis').innerHTML =
+    '<div class="tile"><p>Spent so far</p><b>' + inr(v.m.spent) + '</b><small>' + counted.length + ' spends</small></div>' +
+    '<div class="tile"><p>Daily average</p><b>' + inr(avg) + '</b><small>over ' + upto + ' day' + (upto === 1 ? '' : 's') + '</small></div>' +
+    '<div class="tile"><p>Biggest day</p><b>' + (big && big.amount ? inr(big.amount) : '—') + '</b><small>' + (big && big.amount ? weekday(big.date) + ', ' + dayLabel(big.date) : 'nothing yet') + '</small></div>' +
+    '<div class="tile"><p>EMIs and fixed costs</p><b>' + inr(v.m.emis) + '</b><small>' + (v.m.budget > 0 ? Math.round(100 * v.m.emis / v.m.budget) + '% of the budget' : 'this month') + '</small></div>';
+  $('dailyAside').textContent = MONTHS[+m.slice(5, 7) - 1];
+  columnChart($('c-daily'), daily.map(function (d, i) {
+    var day = i + 1;
+    return {tick: day === 1 || day % 5 === 0 ? String(day) : '', parts: [{v: d.amount, color: 'var(--spent)'}],
+      tip: '<b>' + inr(d.amount) + '</b>' + weekday(d.date) + ', ' + dayLabel(d.date) + (d.count ? ', ' + d.count + ' spend' + (d.count > 1 ? 's' : '') : ''),
+      table: [dayLabel(d.date), d.count ? inr(d.amount) : '—']};
+  }), {label: 'Spending by day this month', columns: ['Day', 'Spent'], height: 160});
+
+  var months = [];
+  for (var i = 5; i >= 1; i--) months.push(addMonths(m, -i));
+  // A month also takes the card spends its month before made after a statement, so one month more is read.
+  var st = S.d.store, missing = [addMonths(m, -6)].concat(months).filter(function (x) { return !S.hist[x]; });
+  // Each month's spending beside what came in that month, so a month of big transfers out shows the money that came in for them.
+  var lineSum = function (list, ln) { return list.filter(function (r) { return r.line === ln; }).reduce(function (s, r) { return s + r.amount; }, 0); };
+  var monthly = months.map(function (x) {
+    var h = S.hist[x], p = S.hist[addMonths(x, -1)];
+    if (!h || !p) return {month: x, amount: 0, came: 0, known: false};
+    return {month: x, known: true, amount: lineSum(calcSpends(h.alerts.concat(p.alerts), st.spends, st.emis, st.skips, x, st.udhar), 'spend'),
+      came: lineSum(calcCredits(h.credits, st.spends, st.skips, x, st.udhar), 'in')};
+  }).concat([{month: m, amount: v.m.spent, came: v.m.received, known: !!S.hist[addMonths(m, -1)], now: true}]);
+  columnChart($('c-monthly'), monthly.map(function (x) {
+    var name = MONTHS[+x.month.slice(5, 7) - 1] + ' ' + x.month.slice(0, 4) + (x.now ? ', so far' : '');
+    return {tick: MON[+x.month.slice(5, 7) - 1], parts: [{v: x.amount, color: 'var(--spent)'}, {v: x.came, color: 'var(--context)'}],
+      tip: x.known ? '<b>' + inr(x.amount) + ' spent</b>+ ' + inr(x.came) + ' came in<br>' + name : '<b>Reading…</b>' + name,
+      table: [name, x.known ? inr(x.amount) : 'reading', x.known ? inr(x.came) : 'reading']};
+  }), {label: 'Spending and money in by month', columns: ['Month', 'Spent', 'Came in'], height: 170, grouped: true,
+    legend: [['Spent', 'var(--spent)'], ['Came in', 'var(--context)']],
+    note: missing.length ? 'Reading ' + missing.map(function (x) { return MON[+x.slice(5, 7) - 1]; }).join(', ') + ' from Gmail. The first time takes a few minutes a month, under Gmail\'s per-minute limit.'
+      : 'Every debit and credit that counts, money sent to people included.'});
+  if (missing.length) loadHistory(missing.slice().reverse()); // newest first: last month matters most
+
+  var ahead = calcAhead(st.emis, m, 12);
+  columnChart($('c-ahead'), ahead.map(function (x) {
+    return {tick: MON[+x.month.slice(5, 7) - 1], parts: [{v: x.emi, color: 'var(--emi)'}, {v: x.fixed, color: 'var(--fixed)'}],
+      tip: '<b>' + inr(x.emi + x.fixed) + '</b>' + MONTHS[+x.month.slice(5, 7) - 1] + ' ' + x.month.slice(0, 4) + '<br><span class="k" style="background:var(--emi)"></span>EMIs ' + inr(x.emi) + '<br><span class="k" style="background:var(--fixed)"></span>Fixed costs ' + inr(x.fixed),
+      table: [monthLabel(x.month), inr(x.emi), inr(x.fixed), inr(x.emi + x.fixed)]};
+  }), {label: 'EMIs and fixed costs for the next 12 months', columns: ['Month', 'EMIs', 'Fixed', 'Total'], height: 170,
+    legend: [['EMIs', 'var(--emi)'], ['Fixed costs', 'var(--fixed)']], note: 'From the EMIs saved here. New EMIs will add to the later months.'});
+
+  var cats = calcCats(v.spends, S.d.store.cats);
+  $('c-cats').innerHTML = cats.length ? ranks(cats.map(function (c) {
+    return {name: c.name, amount: c.amount, sub: Math.round(100 * c.amount / Math.max(1, v.m.spent)) + '%: ' +
+      c.shops.slice(0, 3).map(function (n) { return nice(n); }).join(', ') + (c.shops.length > 3 ? ' and ' + (c.shops.length - 3) + ' more' : '')};
+  }), 'var(--spent)') : '<p class="empty">No spending yet this month.</p>';
+  var shops = v.shops.slice(0, 8).map(function (g) { return {name: nice(g.shop), amount: g.amount, sub: g.count + ' spend' + (g.count > 1 ? 's' : '')}; });
+  var rest = v.shops.slice(8).reduce(function (s, g) { return s + g.amount; }, 0);
+  if (rest) shops.push({name: 'Everything else', amount: rest, sub: (v.shops.length - 8) + ' more shops'});
+  $('c-shops').innerHTML = shops.length ? ranks(shops, 'var(--spent)') : '<p class="empty">No spending yet this month.</p>';
+  var cards = calcCards(v.spends);
+  $('c-cards').innerHTML = cards.length ? ranks(cards.map(function (c) { return {name: c.name, amount: c.amount, sub: Math.round(100 * c.amount / Math.max(1, v.m.spent)) + '% of spending'}; }), 'var(--spent)') : '<p class="empty">No spending yet this month.</p>';
+}
+// Past months (this month's figures, Insights, an EMI's history), one at a time from one queue, so a month asked for
+// while another loads waits its turn. Each is read from Gmail once (in parts, for Gmail's per-minute limit) and then
+// kept on the server. A failed read tries again; a month the server refuses (out of its range) is dropped.
+function loadHistory(list) {
+  var q = S.histQ = S.histQ || [];
+  list.forEach(function (m) { if (!S.hist[m] && q.indexOf(m) < 0) q.push(m); });
+  if (S.histBusy) return;
+  S.histBusy = true;
+  var next = function () {
+    var ym = q.shift();
+    if (!ym) { S.histBusy = false; keep(); render(); return; }
+    run('month', {month: ym}).then(function (r) {
+      if (r.left) { q.unshift(ym); return setTimeout(next, 30000); }
+      S.hist[ym] = {alerts: r.alerts, credits: r.credits};
+      render(); // last month's card spends change this month's figures, not only Insights
+      if (S.emiView && !$('p-emiview').hidden) drawEmiView();
+      next();
+    }, function (e) {
+      if (!e.bad) q.unshift(ym);
+      setTimeout(next, e.bad ? 0 : 20000);
+    });
+  };
+  next();
+}
+var TT;
+function toast(t, stay) {
+  var e = $('toast');
+  e.textContent = t; e.hidden = false;
+  clearTimeout(TT);
+  if (!stay) TT = setTimeout(function () { e.hidden = true; }, 3200);
+}
+
+// ---------- the app's own dropdown and calendar ----------
+function pickBox(name, opts, sel) {
+  var cur = opts.filter(function (o) { return o[0] === sel; })[0] || opts[0];
+  return '<div class="dd"><button type="button" class="dd-b" aria-haspopup="listbox" aria-expanded="false"><span>' + esc(cur[1]) + '</span><i></i></button>' +
+    '<input type="hidden" name="' + name + '" value="' + esc(cur[0]) + '"><div class="dd-m" role="listbox">' + opts.map(function (o) {
+      return '<button type="button" class="dd-o' + (o[0] === cur[0] ? ' on' : '') + '" role="option" aria-selected="' + (o[0] === cur[0]) + '" data-v="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
+    }).join('') + '</div></div>';
+}
+function months(a, b) { var out = []; for (var m = a; m <= b; m = addMonths(m, 1)) out.push([m, MON[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4)]); return out; }
+function dateBox(name, v, min, max) {
+  return '<div class="dd dp" data-min="' + min + '" data-max="' + max + '"><button type="button" class="dd-b" aria-haspopup="dialog" aria-expanded="false"><span>' + dayLabel(v) + '</span><i></i></button>' +
+    '<input type="hidden" name="' + name + '" value="' + v + '"><div class="dd-m"></div></div>';
+}
+function calDraw(dd, v) {
+  var min = dd.dataset.min, max = dd.dataset.max, sel = dd.querySelector('input').value;
+  v = v < min.slice(0, 7) ? min.slice(0, 7) : v > max.slice(0, 7) ? max.slice(0, 7) : v;
+  dd.dataset.view = v;
+  var y = +v.slice(0, 4), mo = +v.slice(5, 7), lead = (new Date(y, mo - 1, 1).getDay() + 6) % 7, n = new Date(y, mo, 0).getDate(); // weeks start on Monday
+  var h = '<div class="dp-h"><button type="button" class="dp-nav" data-step="-1" aria-label="Previous month"' + (v <= min.slice(0, 7) ? ' disabled' : '') + '>‹</button><b>' +
+    MONTHS[mo - 1] + ' ' + y + '</b><button type="button" class="dp-nav" data-step="1" aria-label="Next month"' + (v >= max.slice(0, 7) ? ' disabled' : '') + '>›</button></div><div class="dp-g">' +
+    ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(function (w) { return '<span class="dp-w">' + w + '</span>'; }).join('') + new Array(lead + 1).join('<span></span>');
+  for (var k = 1; k <= n; k++) {
+    var ds = v + '-' + (k < 10 ? '0' : '') + k;
+    h += '<button type="button" class="dp-d' + (ds === sel ? ' on' : '') + (ds === today() ? ' now' : '') + '" data-d="' + ds + '"' + (ds < min || ds > max ? ' disabled' : '') + '>' + k + '</button>';
+  }
+  dd.querySelector('.dd-m').innerHTML = h + '</div>';
+}
+function ddShow(dd, on) {
+  dd.classList.toggle('open', on);
+  dd.querySelector('.dd-b').setAttribute('aria-expanded', String(on));
+  if (!on) return;
+  var m = dd.querySelector('.dd-m'), o = m.querySelector('.dd-o.on');
+  m.style.left = '';
+  var over = m.getBoundingClientRect().right - document.documentElement.clientWidth + 8;
+  if (over > 0) m.style.left = -over + 'px'; // a list or calendar in a right-hand box would run off the screen
+  if (o) m.scrollTop = o.offsetTop - m.clientHeight / 2 + o.offsetHeight / 2;
+  if (m.scrollIntoView) m.scrollIntoView({block: 'nearest'});
+}
+// A touch outside an open list closes it (pointerdown: iPhone Safari sends no click for a tap on plain page).
+document.addEventListener('pointerdown', function (e) { var o = document.querySelector('.dd.open'); if (o && !o.contains(e.target)) ddShow(o, false); });
+document.addEventListener('click', function (e) {
+  var t = e.target, dd = t.closest('.dd'), b = t.closest('.dd-b'), o = t.closest('.dd-o'), n = t.closest('.dp-nav'), dy = t.closest('.dp-d');
+  if (b) { var on = !dd.classList.contains('open'); if (on && dd.classList.contains('dp')) calDraw(dd, dd.querySelector('input').value.slice(0, 7)); return ddShow(dd, on); }
+  if (n) return calDraw(dd, addMonths(dd.dataset.view, +n.dataset.step));
+  if (dy) { ddShow(dd, false); dd.querySelector('input').value = dy.dataset.d; dd.querySelector('.dd-b span').textContent = dayLabel(dy.dataset.d); return; }
+  if (o) {
+    ddShow(dd, false);
+    dd.querySelector('input').value = o.dataset.v; dd.querySelector('.dd-b span').textContent = o.textContent;
+    dd.querySelectorAll('.dd-o').forEach(function (x) { x.classList.toggle('on', x === o); x.setAttribute('aria-selected', String(x === o)); });
+    dd.dispatchEvent(new Event('pick', {bubbles: true}));
+    return;
+  }
+  var tb = t.closest('[data-table]');
+  if (tb) { var tbl = tb.parentNode.nextElementSibling; tbl.hidden = !tbl.hidden; tb.textContent = tbl.hidden ? 'Show as a table' : 'Hide the table'; return; }
+  var tab = t.closest('[data-tab]');
+  if (tab) return go(tab.dataset.tab);
+  var g = t.closest('[data-go]');
+  if (g) return go(g.dataset.go);
+  var sg = t.closest('#spendSeg button');
+  if (sg) { S.seg = sg.dataset.s; return render(); }
+  if (t.closest('[data-add]')) return addMenu();
+  if (t.closest('[data-close]')) return closeAll();
+  var a = t.closest('[data-act]');
+  if (a && a.dataset.act) act(a.dataset.act);
+});
+function go(tab, seg) { S.tab = tab; if (seg) S.seg = seg; closeAll(); render(); window.scrollTo(0, 0); }
+
+// ---------- actions: a sheet of choices per row, full pages for adding and editing ----------
+var OVERLAYS = ['sheet', 'scrim', 'p-spend', 'p-emi', 'p-udhar', 'p-person', 'p-emiview', 'p-me'];
+function closeAll() { OVERLAYS.forEach(function (id) { $(id).hidden = true; }); }
+function sheet(title, acts) {
+  closeAll();
+  $('sheetActs').classList.toggle('grid', acts.length > 8);
+  $('sheetActs').innerHTML = (title ? '<p class="what">' + esc(title) + '</p>' : '') + acts.map(function (a, i) {
+    return '<button type="button" class="act' + (a.danger ? ' danger' : '') + '" data-sheet="' + i + '">' + esc(a.label) + '</button>';
+  }).join('');
+  $('sheetActs').querySelectorAll('[data-sheet]').forEach(function (b) { b.onclick = acts[+b.dataset.sheet].run; });
+  $('sheet').hidden = $('scrim').hidden = false;
+}
+$('scrim').onclick = closeAll;
+function act(a) {
+  var i = a.indexOf(':'), kind = a.slice(0, i), id = a.slice(i + 1);
+  if (kind === 'tab') return go(id);
+  if (kind === 'seg') return go('spends', id);
+  if (kind === 'emi') {
+    var doc = S.d.store.emis.filter(function (x) { return x.id === id; })[0];
+    if (doc) openEmi('edit', doc);
+    return;
+  }
+  if (kind === 'person') return openPerson(id);
+  if (kind === 'me') return openMe();
+  if (kind === 'emiview') return openEmiView(id);
+  if (kind === 'udhar') { var ue = (S.d.store.udhar || []).filter(function (x) { return x.id === id; })[0]; if (ue) openUdhar('edit', ue); return; }
+  var r = (kind === 'in' ? S.view.credits : S.view.spends).filter(function (x) { return x.id === id; })[0];
+  if (!r) return;
+  if (r.line === 'udhar' || r.udhar) { var ut = (S.d.store.udhar || []).filter(function (x) { return x.id === r.udhar; })[0]; if (ut) openUdhar('edit', ut); return; }
+  if (r.why === 'moved to EMI') {
+    var e = S.d.store.emis.filter(function (x) { return x.txn === r.id && x.removed !== true; })[0];
+    if (e) openEmi('edit', e);
+    return;
+  }
+  S.picked = r;
+  var acts = [];
+  if (r.line === 'spend' || (r.line === 'next' && !r.came)) acts.push({label: 'Turn into an EMI', run: function () { var from = billMonth(r); openEmi('move', {name: nice(r.name), from: from, to: addMonths(from, 2), txn: r.id}); }});
+  if (!r.came && (r.line === 'spend' || r.line === 'next')) acts.push({label: 'Category: ' + catOf(r.name, S.d.store.cats), run: function () { pickCat(r); }});
+  if (r.line === 'spend' || r.line === 'in' || r.line === 'skipped' || r.line === 'next') acts.push({label: 'This is udhar', run: function () { openUdhar('txn', r); }});
+  var nowhere = r.line === 'internal' || r.line === 'skipped';
+  acts.push(nowhere ? {label: r.came ? 'Count it as money in' : 'Count it as spending', run: function () { mark(false); }} : {label: 'Don\'t count it', run: function () { mark(true); }});
+  if (r.hand) acts.push({label: 'Remove', danger: true, run: drop});
+  sheet(nice(r.name) + ', ' + (r.came ? '+ ' : '') + inr(r.amount, true) + ' on ' + dayLabel(r.date), acts);
+}
+function pickCat(r) {
+  sheet('What is ' + nice(r.name) + '? Every spend there takes this category.', CATS.map(function (c) {
+    return {label: c, run: function () { var o = {}; o[shopKey(r.name)] = c; save('saveCats', {cats: o}); }};
+  }));
+}
+// skip: true leaves a spend or money in out; skip: false counts it even where a rule would leave it out. The skip row's
+// version goes along, so a retried old choice can't undo a newer one.
+function mark(skip) {
+  var r = S.picked, doc = S.d.store.skips.filter(function (x) { return x.id === r.id; })[0];
+  save('skip', {id: r.id, v: doc ? doc.v || 0 : 0, skip: skip, name: r.name, amount: r.amount, date: r.date});
+}
+function drop() {
+  var doc = S.d.store.spends.filter(function (x) { return x.id === S.picked.id; })[0];
+  if (doc) save('saveSpend', {id: doc.id, v: doc.v || 0, row: Object.assign(bare(doc), {removed: true})});
+}
+function bare(doc) { var row = Object.assign({}, doc); delete row.id; delete row.v; return row; }
+function addMenu() {
+  sheet('Add something the alerts don\'t show', [
+    {label: 'A spend', run: function () { openSpend(''); }},
+    {label: 'Money that came in', run: function () { openSpend('in'); }}
+  ]);
+}
+function openSpend(dir) {
+  closeAll();
+  var f = $('spendForm');
+  f.reset();
+  S.dir = dir;
+  S.draft = rid('s'); // kept until saved, so a retried save lands once
+  $('spendTitle').textContent = dir ? 'Add money in' : 'Add a spend';
+  $('spendWhat').textContent = dir ? 'From' : 'What';
+  f.elements.name.placeholder = dir ? 'Refund, cash from a friend…' : 'Petrol, dinner…';
+  $('paidLabel').textContent = dir ? 'Came into' : 'Paid with';
+  $('paid').innerHTML = (dir ? ['Card refund', 'Cash', 'Bank'] : ['Cash', 'Card', 'Other']).map(function (x, i) { return '<button type="button"' + (i ? '' : ' class="on"') + '>' + x + '</button>'; }).join('');
+  $('dayBox').innerHTML = dateBox('date', today(), thisMonth() + '-01', today());
+  $('p-spend').hidden = false;
+  setTimeout(function () { f.elements.name.focus(); }, 50);
+}
+$('paid').onclick = function (e) {
+  var b = e.target.closest('button');
+  if (b) this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+};
+function saveSpend() {
+  var el = $('spendForm').elements, amount = Number(el.amount.value);
+  if (!el.name.value.trim()) return el.name.focus();
+  if (!(amount > 0)) return el.amount.focus();
+  var row = {name: el.name.value.trim(), amount: amount, date: el.date.value, card: $('paid').querySelector('.on').textContent};
+  if (S.dir) row.dir = 'in';
+  save('saveSpend', {id: S.draft, v: 0, row: row});
+}
+$('spendSave').onclick = saveSpend;
+$('spendForm').onsubmit = function (e) { e.preventDefault(); saveSpend(); };
+function openEmi(mode, doc) {
+  closeAll();
+  var f = $('emiForm'), from = doc.from || thisMonth(), to = doc.to || '';
+  var a = addMonths(thisMonth(), -12), b = addMonths(thisMonth(), 48);
+  S.editing = mode === 'edit' ? doc : null;
+  S.draft = mode === 'edit' ? null : rid('e'); // kept until saved, so a retried save lands once
+  S.txn = doc.txn || '';
+  $('emiTitle').textContent = {new: 'New EMI', edit: 'Edit EMI', move: 'Turn into an EMI'}[mode];
+  f.elements.name.value = doc.name || '';
+  f.elements.monthly.value = doc.monthly ? doc.monthly : '';
+  f.elements.match.value = doc.match || '';
+  f.elements.day.value = doc.day || '';
+  var span = months(from < a ? from : a, to > b ? to : b); // a saved month outside the usual span stays pickable
+  $('fromBox').innerHTML = pickBox('from', span, from);
+  $('toBox').innerHTML = pickBox('to', [['', 'No end (fixed cost)']].concat(span), to);
+  $('emiRemove').hidden = mode !== 'edit';
+  $('p-emi').hidden = false;
+  setTimeout(function () { (mode === 'new' ? f.elements.name : f.elements.monthly).focus(); }, 50);
+}
+function saveEmi() {
+  var el = $('emiForm').elements;
+  var row = Object.assign(bare(S.editing || {}), {name: el.name.value.trim(), monthly: Number(el.monthly.value), from: el.from.value, to: el.to.value});
+  if (el.day.value) row.day = Number(el.day.value); else delete row.day;
+  if (el.match.value.trim()) row.match = el.match.value.trim(); else delete row.match;
+  if (S.txn) row.txn = S.txn;
+  if (!row.name) return el.name.focus();
+  if (!(el.monthly.value !== '' && row.monthly >= 0)) return el.monthly.focus();
+  if (row.to && row.to < row.from) return toast('The last month is before the first');
+  save('saveEmi', {id: S.editing ? S.editing.id : S.draft, v: S.editing ? S.editing.v || 0 : 0, row: row});
+}
+$('emiSave').onclick = saveEmi;
+$('emiForm').onsubmit = function (e) { e.preventDefault(); saveEmi(); };
+$('emiRemove').onclick = function () { save('saveEmi', {id: S.editing.id, v: S.editing.v || 0, row: Object.assign(bare(S.editing), {removed: true})}); };
+$('addEmi').onclick = function () { openEmi('new', {}); };
+$('rl').onclick = function () { load(); };
+
+// ---------- an EMI's details: what it is, its months, the payments seen; Edit at the top ----------
+function openEmiView(id) {
+  closeAll();
+  S.emiView = id;
+  var months = []; for (var i = 1; i <= 6; i++) months.push(addMonths(snapMonth(), -i));
+  var missing = months.filter(function (x) { return !S.hist[x]; });
+  if (missing.length) loadHistory(missing); // its payments in past months come from the months' mails
+  drawEmiView();
+  $('p-emiview').hidden = false;
+}
+function drawEmiView() {
+  var doc = S.d.store.emis.filter(function (x) { return x.id === S.emiView; })[0];
+  if (!doc) return;
+  var alerts = [].concat(S.d.alerts || [], Object.keys(S.hist).reduce(function (a, k) { return a.concat(S.hist[k].alerts || []); }, []));
+  var h = calcEmiHistory(doc, alerts, snapMonth()), now = calcEmis([doc], snapMonth())[0];
+  var when = function (d) { return dayLabel(d) + ' ' + String(d).slice(0, 4); };
+  var by = function (x) { return x.card + (x.ref ? ', ref ' + x.ref : ''); };
+  $('emiViewTitle').textContent = doc.to ? 'EMI' : 'Fixed cost';
+  var top = row({name: esc(doc.name), fig: inr(doc.monthly, true), cls: 'total'}) +
+    (doc.to ? row({name: now ? 'EMI ' + now.nth + ' of ' + now.of + ' this month' : (doc.to < snapMonth() ? 'Finished' : 'Not started'),
+      detail: esc((doc.day ? 'Due on the ' + ordinal(doc.day) + ', ' : '') + 'from ' + monthYear(doc.from) + ' to ' + monthYear(doc.to))})
+      : row({name: 'Every month', detail: esc((doc.day ? 'Due on the ' + ordinal(doc.day) + ', ' : '') + 'since ' + monthYear(doc.from))})) +
+    (h.bought ? row({name: 'Bought ' + esc(when(h.bought.date)), detail: esc(nice(h.bought.name) + ', ' + by(h.bought)), fig: inr(h.bought.amount, true)}) : '');
+  var list = doc.to ? h.months.map(function (x) {
+    var state = x.paid ? 'Paid ' + when(x.paid.date) + ' from ' + by(x.paid)
+      : x.state === 'past' ? (doc.match ? 'No payment seen' : 'Past')
+      : x.state === 'now' ? (x.due ? 'Due ' + when(x.due) : 'Due this month') : (x.due ? 'Upcoming, due ' + when(x.due) : 'Upcoming');
+    return row({name: 'EMI ' + x.n + ' of ' + h.months.length + ', ' + esc(monthYear(x.ym)), detail: esc(state), fig: inr(x.paid ? x.paid.amount : doc.monthly, true)});
+  }).join('') : h.payments.map(function (x) {
+    return row({name: esc(when(x.date)), detail: esc(nice(x.name) + ', ' + by(x)), fig: inr(x.amount, true)});
+  }).join('');
+  var other = doc.to && h.other.length ? '<div class="section-head" style="margin-top:18px"><h2>Other payments seen</h2></div><div class="panel">' + h.other.map(function (x) {
+    return row({name: esc(when(x.date)), detail: esc(nice(x.name) + ', ' + by(x)), fig: inr(x.amount, true)});
+  }).join('') + '</div>' : '';
+  $('emiViewBody').innerHTML = '<div class="panel">' + top + '</div>' +
+    '<div class="section-head" style="margin-top:18px"><h2>' + (doc.to ? 'Its EMIs' : 'Payments') + '</h2></div><div class="panel">' +
+    (list || '<p class="empty">No payment seen yet' + (doc.match ? '' : ': tap Edit and fill Name on its bank alerts') + '.</p>') + '</div>' + other +
+    '<p class="foot">' + esc(doc.match ? 'Payments are found in your bank alerts of the last 6 months by the names ' + doc.match.split('|').map(function (w) { return w.trim(); }).join(', ') + '.'
+      : 'A card EMI is billed on the card\'s statement, so it shows no payment of its own. For a loan or a subscription, tap Edit and fill Name on its bank alerts to see its payments here.') + '</p>';
+}
+$('emiViewEdit').onclick = function () { var doc = S.d.store.emis.filter(function (x) { return x.id === S.emiView; })[0]; if (doc) openEmi('edit', doc); };
+
+// ---------- udhar: add, tag a payment, edit; a person's history ----------
+// Who a bank payment is with: a known person whose every name word is in the payee's name, else a new one named after it.
+function guessWho(name) {
+  var words = function (s) { return String(s).toLowerCase().replace(/[^a-z ]+/g, ' ').split(/\s+/).filter(Boolean); };
+  var have = words(name), hit = S.view.udhar.people.concat((S.d.store.people || []).map(function (x) { return {pid: x.id, name: x.name}; }))
+    .filter(function (p) { var w = words(p.name); return w.length && w.every(function (x) { return have.indexOf(x) >= 0; }); })[0];
+  return hit ? {pid: hit.pid} : {name: nice(String(name).replace(/^(UPI|IMPS|NEFT|Sender:?)\s+/i, '').replace(/\s*\(.*$/, '').replace(/\S+@\S+/, '').trim())};
+}
+function openUdhar(mode, src) {
+  closeAll();
+  var f = $('udharForm'), txn = mode === 'txn' ? src : null, e = mode === 'edit' ? src : null;
+  f.reset();
+  var tied = !!(txn || (e && e.txn)), out = txn ? !txn.came : e ? !!OUT_KINDS[e.kind] : null;
+  S.ujob = {mode: mode, e: e, txn: txn};
+  S.draft = e ? null : rid('u-');
+  var guess = txn ? guessWho(txn.name) : {pid: e ? e.pid : src && src.pid || ''};
+  var opts = S.view.udhar.people.map(function (p) { return [p.pid, p.name]; });
+  (S.d.store.people || []).forEach(function (x) { if (x.removed !== true && !opts.some(function (o) { return o[0] === x.id; })) opts.push([x.id, x.name]); });
+  opts.sort(function (a, b) { return a[1].localeCompare(b[1]); });
+  $('whoBox').innerHTML = pickBox('pid', [['', 'New person…']].concat(opts), guess.pid || '');
+  f.elements.who.value = guess.name || '';
+  $('newWho').hidden = !!guess.pid;
+  var kinds = out === true ? ['lent', 'paid_back'] : out === false ? ['got_back', 'borrowed'] : ['lent', 'borrowed', 'got_back', 'paid_back'];
+  var on = e ? e.kind : kinds[0];
+  $('kindSeg').innerHTML = kinds.map(function (k) { return '<button type="button" data-k="' + k + '"' + (k === on ? ' class="on"' : '') + '>' + {lent: 'Lent', borrowed: 'Borrowed', got_back: 'Got back', paid_back: 'Paid back'}[k] + '</button>'; }).join('');
+  f.elements.amount.value = e ? e.amount : txn ? txn.amount : '';
+  var day = e ? e.date : txn ? txn.date : today();
+  $('udharDay').innerHTML = tied ? '<p style="margin:12px 0 0;font-size:17px">' + esc(dayLabel(day)) + '</p><input type="hidden" name="date" value="' + day + '">'
+    : dateBox('date', day, addMonths(thisMonth(), -60) + '-01', today());
+  f.elements.note.value = e && e.note ? e.note : '';
+  f.elements.budget.checked = !!(e && e.budget);
+  $('budgetRow').hidden = tied;
+  $('udharHint').textContent = tied ? 'This payment moves to the udhar line: Spent or Came in drops by it, and what is left this month stays the same.'
+    : 'Only who owes whom changes. Tick the box only if this money moved this month through an account or cash the app can\'t see.';
+  $('udharTitle').textContent = e ? 'Edit udhar' : tied ? 'This is udhar' : 'Add udhar';
+  $('udharRemove').hidden = !e;
+  $('p-udhar').hidden = false;
+}
+$('whoBox').addEventListener('pick', function () { $('newWho').hidden = !!$('udharForm').elements.pid.value; if (!$('newWho').hidden) $('udharForm').elements.who.focus(); });
+$('kindSeg').onclick = function (ev) { var b = ev.target.closest('button'); if (b) this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); }); };
+function saveUdhar() {
+  var el = $('udharForm').elements, j = S.ujob, amount = Number(el.amount.value), pid = el.pid.value, name = el.who.value.trim();
+  var limit = j.txn ? j.txn.amount : Infinity; // a tag can't be more than its payment
+  if (!pid && !name) return el.who.focus();
+  if (!(amount > 0) || amount > limit + 0.005) { toast(amount > limit ? 'That is more than the payment' : 'Enter the amount'); return el.amount.focus(); }
+  var row = Object.assign(j.e ? bare(j.e) : {}, {pid: pid || rid('p-'), kind: $('kindSeg').querySelector('.on').dataset.k, amount: amount, date: el.date.value, note: el.note.value.trim()});
+  if (!row.note) delete row.note;
+  if (j.txn) { row.txn = j.txn.id; if (j.txn.ref) row.ref = j.txn.ref; }
+  if (!(j.txn || (j.e && j.e.txn))) { if (el.budget.checked) row.budget = true; else delete row.budget; }
+  var data = {id: j.e ? j.e.id : S.draft, v: j.e ? j.e.v || 0 : 0, row: row};
+  if (!pid) data.person = {name: name};
+  save('saveUdhar', data);
+}
+$('udharSave').onclick = saveUdhar;
+$('udharForm').onsubmit = function (ev) { ev.preventDefault(); saveUdhar(); };
+$('udharRemove').onclick = function () { var e = S.ujob.e; save('saveUdhar', {id: e.id, v: e.v || 0, row: Object.assign(bare(e), {removed: true})}); };
+$('addUdhar').onclick = function () { openUdhar('new', {}); };
+function openPerson(pid) {
+  closeAll();
+  var p = S.view.udhar.people.filter(function (x) { return x.pid === pid; })[0];
+  if (!p) return;
+  S.person = pid;
+  $('personTitle').textContent = p.name;
+  var state = p.net > 0 ? 'Owes you' : p.net < 0 ? 'You owe' : 'Settled';
+  $('personBody').innerHTML = '<div class="panel">' + row({name: esc(state), fig: inr(Math.abs(p.net), true), figCls: p.net > 0 ? 'in' : '', cls: 'total'}) +
+    p.entries.map(function (e) {
+      return row({name: esc(KIND_LABEL[e.kind]), detail: esc(dayLabel(e.date) + ' ' + e.date.slice(0, 4) + (e.note ? ', ' + e.note : '') + (e.txn ? ', a bank payment' : e.budget ? ', counted in that month' : '')),
+        fig: (OUT_KINDS[e.kind] ? '' : '+ ') + inr(e.amount, true), figCls: OUT_KINDS[e.kind] ? '' : 'in', act: 'udhar:' + e.id});
+    }).join('') + '</div><p class="foot">Tap an entry to change or remove it. Add records more udhar with ' + esc(p.name) + '.</p>';
+  $('p-person').hidden = false;
+}
+$('personAdd').onclick = function () { openUdhar('new', {pid: S.person}); };
+
+// ---------- settings ----------
+function openMe() {
+  closeAll();
+  var f = $('meForm'), me = S.d.store.me || {}, days = Object.assign({}, me.days || {}), labels = {};
+  ['name', 'salary', 'invest', 'family', 'familyNames'].forEach(function (k) { f.elements[k].value = me[k] || ''; });
+  // Every credit card seen in the alerts, so only its statement day is left to fill.
+  [].concat(S.d.alerts || [], S.d.credits || [], S.d.store.spends || [], Object.keys(S.hist).reduce(function (a, k) { return a.concat(S.hist[k].alerts || []); }, [])).forEach(function (a) {
+    var m = / card (\d{3,4})$/.exec(a.card || '');
+    if (m) labels[m[1]] = a.card;
+  });
+  Object.keys(days).forEach(function (k) { labels[k] = labels[k] || 'Card ' + k; });
+  $('meCards').innerHTML = Object.keys(labels).sort().map(function (k) {
+    return '<label class="cardday"><span>' + esc(labels[k]) + '</span><input type="number" min="1" max="31" inputmode="numeric" placeholder="Day" data-card="' + esc(k) + '" value="' + esc(days[k] || '') + '"></label>';
+  }).join('') || '<p class="hint">Your cards show here once their first alert is read.</p>';
+  $('p-me').hidden = false;
+  smsInfo();
+}
+// The SMS address is fetched as Settings opens: an iPhone lets a page copy only during the tap itself.
+function smsInfo() {
+  S.sms = '';
+  run('smsKey').then(function (r) {
+    S.sms = exec() + '?s=' + r.smsKey;
+    if (!r.last) return;
+    var o = r.last.out, t = istOf(Date.parse(r.last.at)).toISOString();
+    $('smsState').textContent = 'Last SMS came ' + dayLabel(t.slice(0, 10)) + ' at ' + t.slice(11, 16) + ': ' + (o.read ? 'read as money' : o.dropped ? 'left out (' + o.dropped + ')' : o.error ? 'refused' : 'not understood') + '.';
+  }, function () {});
+}
+function saveMe() {
+  var el = $('meForm').elements, me = {name: el.name.value.trim(), familyNames: el.familyNames.value.trim(), days: {}}, bad = null;
+  ['salary', 'invest', 'family'].forEach(function (k) { me[k] = Number(el[k].value) || 0; if (me[k] < 0) bad = el[k]; });
+  $('meCards').querySelectorAll('input').forEach(function (i) { var d = Number(i.value); if (i.value && !(d >= 1 && d <= 31 && d % 1 === 0)) bad = i; else if (d) me.days[i.dataset.card] = d; });
+  if (bad) { toast('Check this number'); return bad.focus(); }
+  if (!me.salary) { toast('Add your salary'); return el.salary.focus(); }
+  save('saveMe', me);
+}
+$('gear').onclick = openMe;
+$('meSave').onclick = saveMe;
+$('meForm').onsubmit = function (e) { e.preventDefault(); saveMe(); };
+function copy(text, done) { navigator.clipboard.writeText(text).then(function () { toast(done); }, function () { toast('This browser blocked copying'); }); }
+$('meLink').onclick = function () { copy(myLink(), 'Private link copied'); };
+$('meSms').onclick = function () {
+  if (S.sms) return copy(S.sms, 'SMS address copied');
+  toast('Still getting it. Tap again in a moment.');
+  smsInfo();
+};
+
+// ---------- the private link ----------
+// It rides in the address after #, which browsers never send to the site. The page keeps it, so the app opens without it.
+function gate(bad) {
+  ['wait', 'fail'].forEach(function (id) { $(id).hidden = true; });
+  ['overview', 'spends', 'emis', 'udhar', 'insights'].forEach(function (t) { $('v-' + t).hidden = true; });
+  $('tabs').hidden = $('gear').hidden = $('tip').hidden = true; $('gate').hidden = false; $('title').textContent = 'Left to Spend';
+  if (bad) { $('gateHow').textContent = 'Your server doesn\'t take this key. Paste the right key, or your whole link.'; toast('That key didn\'t open your data'); }
+}
+// Takes the whole link, or the Web app URL and the key one after the other, in any order.
+function useLink(text) {
+  var sid = /\/s\/([\w-]{20,})/.exec(text || '') || /[#&]s=([\w-]{20,})/.exec(text || ''), k = /(?:^|[^\w-])([0-9a-f]{64})(?![\w-])/.exec(text || '');
+  if (sid) S.half.s = sid[1];
+  if (k) S.half.k = k[1];
+  $('paste').value = '';
+  if (!sid && !k) return toast('That isn\'t a link, a Web app URL or a key');
+  if (!S.half.s || !S.half.k) { $('gateHow').textContent = S.half.s ? 'Got your server. Now paste the key that setup() printed.' : 'Got the key. Now paste the Web app URL (it ends in /exec).'; return $('paste').focus(); }
+  S.key = S.half.s + '~' + S.half.k; S.keys = [S.key]; S.half = {};
+  history.replaceState(null, '', myLink());
+  $('gate').hidden = $('fail').hidden = true; $('wait').hidden = false; tip(); load();
+}
+$('useLink').onclick = function () { useLink($('paste').value); };
+$('pasteBtn').onclick = function () {
+  if (!navigator.clipboard || !navigator.clipboard.readText) return toast('Long-press the box and choose Paste');
+  navigator.clipboard.readText().then(useLink, function () { toast('Long-press the box and choose Paste'); });
+};
+$('copy').onclick = function () { copy(myLink(), 'Link copied'); };
+// On a phone, in the browser: how to put the app on the Home Screen.
+function tip() {
+  var ios = /iPhone|iPad/.test(navigator.userAgent), android = /Android/.test(navigator.userAgent);
+  $('tipHow').textContent = ios ? 'Tap Share, then Add to Home Screen. If the new app asks for your link, tap Paste there: this button copies it for you.'
+    : 'Tap the three dots at the top right, then Install and create shortcut (Add to Home screen on an older Chrome), then Install.';
+  $('copy').hidden = !ios;
+  $('tip').hidden = STANDALONE || !(ios || android) || !!stored('lts-tip');
+}
+$('tipDone').onclick = function () { $('tip').hidden = true; store('lts-tip', '1'); };
+
+// Back in the app, or still open past midnight on the 1st: fresh numbers (an earlier month's are never shown as this one's).
+function stale() { return S.key && !S.loading && (snapMonth() !== thisMonth() || Date.now() - S.at > 30 * 60000); }
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && S.key && (Date.now() - S.at > 60000 || snapMonth() !== thisMonth())) load();
+});
+setInterval(function () { if (!document.hidden && stale()) load(); }, 60000);
+addEventListener('resize', function () { if (S.d && S.tab === 'insights') render(); });
+(function start() {
+  var h = location.hash, a = /[#&]s=([\w-]+)/.exec(h), b = /[#&]k=([\w-]+)/.exec(h), link = a && b && a[1] + '~' + b[1], saved = stored('lts-k'), last = null;
+  try { last = JSON.parse(stored('lts-last') || 'null'); } catch (e) {}
+  // In the installed app the saved link comes first (its own address may be an older one); in the browser, the address does.
+  S.keys = (STANDALONE ? [saved, link] : [link, saved]).filter(function (k, i, l) { return k && l.indexOf(k) === i; });
+  if (!S.keys.length) return gate(false);
+  S.key = S.keys[0];
+  tip();
+  if (last && last.d && last.key === S.key) { S.d = last.d; S.at = last.at; S.hist = last.hist || {}; render(); }
+  load();
+})();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
