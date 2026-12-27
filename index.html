@@ -266,6 +266,7 @@ input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appear
   <!-- Udhar -->
   <section id="v-udhar" hidden>
     <div id="udharBody"></div>
+    <div id="swBody"></div>
     <div class="section"><button type="button" class="btn wide" id="addUdhar">Add udhar</button></div>
     <p class="foot" id="udharFoot"></p>
   </section>
@@ -297,7 +298,7 @@ input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appear
       <div class="section-head"><h2>By card</h2></div>
       <div class="panel" id="c-cards"></div>
     </div>
-    <p class="foot">Spending is what counts toward the budget: card and bank alerts plus what you add by hand, without card bill payments, money to family, investments, or EMIs already counted. A category is a first guess: tap a spend to change it.</p>
+    <p class="foot">Spending is what counts toward the budget: card and bank alerts plus what you add by hand, without card bill payments, money to family, investments, or EMIs already counted. A category is a first guess: tap a spend to change it. Rent is shown by category too, but it counts once, in EMIs and fixed costs.</p>
   </section>
   <p class="notice" id="trunc" hidden>Some alerts may be missing: Gmail gave more than this app reads.</p>
 </main>
@@ -344,6 +345,12 @@ input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appear
     <div class="section-head" style="margin-top:22px"><h2>Credit card statement days</h2></div>
     <p class="hint" style="margin-top:0">The day of the month each card's statement comes. A spend from that day on is on next month's bill, so it counts next month. Leave it empty to count it in its own month. A card missing here appears once an alert from it is read.</p>
     <div id="meCards"></div>
+    <div id="swBox" hidden>
+      <div class="section-head" style="margin-top:22px"><h2>Splitwise</h2></div>
+      <div id="swKeyBox"><label class="field"><span>Your Splitwise API key</span><input id="swKey" type="password" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste it here"></label></div>
+      <button type="button" class="btn wide" id="swGo">Connect Splitwise</button>
+      <p class="hint" style="margin-top:8px" id="swState"></p>
+    </div>
     <div class="section-head" style="margin-top:22px"><h2>This app on another phone</h2></div>
     <button type="button" class="btn wide" id="meLink">Copy my private link</button>
     <p class="hint" style="margin-top:8px">Anyone with this link can see your spending. Don't share it.</p>
@@ -447,6 +454,14 @@ function ruleIn(r) {
   if (named(r.name, wordsOf(ME.familyNames))) return ['from family, in that line', 'family'];
   if (INVEST.test(r.name)) return ['from investments, in the investment line', 'invest'];
 }
+// Rent: a payment of exactly a fixed cost named Rent, whoever it goes to. The fixed cost already counts it, so the first
+// in a month (and one from the 25th on, paid early for the next) isn't counted again; any other counts as spending. Both show as Rent.
+function rentOf(r, emis) {
+  var ym = String(r.date).slice(0, 7);
+  return emis.filter(function (e) {
+    return e.removed !== true && !e.to && /\brent\b/i.test(e.name) && Number(e.monthly) > 0 && Math.abs(Number(e.monthly) - Number(r.amount)) < 0.5 && String(e.from) <= addMonths(ym, 1);
+  })[0];
+}
 function sets(skips) {
   return {skipped: new Set(skips.filter(function (s) { return s.skip === true; }).map(function (s) { return s.id; })),
     kept: new Set(skips.filter(function (s) { return s.skip === false; }).map(function (s) { return s.id; }))};
@@ -487,16 +502,25 @@ function billed(r, line, why, month) {
 // Card alerts and spends added by hand in this month, each counted or not, with the reason.
 function calcSpends(alerts, manual, emis, skips, month, udhar) {
   var moved = new Set(emis.filter(function (e) { return e.txn && e.removed !== true; }).map(function (e) { return e.txn; }));
-  var k = sets(skips);
-  return alerts.concat(own(manual, handOut, alerts)
+  var k = sets(skips), tags = tagsOf(udhar), rent = {}, paid = {};
+  var all = alerts.concat(own(manual, handOut, alerts)
     .map(function (m) { return Object.assign({}, m, {card: m.card || 'Added by hand', time: m.date + 'T06:30:00Z', hand: true}); }))
-    .filter(function (r) { return Number(r.amount) > 0; })
-    .map(function (r) {
+    .filter(function (r) { return Number(r.amount) > 0; });
+  // Your own choice for a payment (counted, left out, udhar, an EMI) comes before the rent rule.
+  all.filter(function (r) { return !moved.has(r.id) && !k.skipped.has(r.id) && !k.kept.has(r.id) && !withTag(r, tags).length && (!ruleOut(r, emis) || ruleOut(r, emis)[1] === 'emi'); })
+    .sort(function (a, b) { return String(a.time).localeCompare(String(b.time)); })
+    .forEach(function (r) {
+      var e = rentOf(r, emis), at = e && e.id + String(r.date).slice(0, 7);
+      if (!e) return;
+      rent[r.id] = !paid[at] || +String(r.date).slice(8, 10) >= 25 ? 'emi' : 'spend';
+      paid[at] = true;
+    });
+  return all.map(function (r) {
       // What you typed yourself is your call; a row from an SMS is bank data and takes the rules like a bank mail.
-      var rule = (r.hand && !smsRow(r)) || k.kept.has(r.id) ? null : ruleOut(r, emis);
+      var rule = rent[r.id] === 'emi' ? ['rent, in EMIs and fixed costs', 'emi'] : (r.hand && !smsRow(r)) || k.kept.has(r.id) ? null : ruleOut(r, emis);
       var line = moved.has(r.id) ? 'emi' : k.skipped.has(r.id) ? 'skipped' : rule ? rule[1] : 'spend';
       var b = billed(r, line, moved.has(r.id) ? 'moved to EMI' : k.skipped.has(r.id) ? 'left out by you' : rule ? rule[0] : /to check$/.test(r.name) ? 'the alert names no shop' : '', month);
-      return b && {id: r.id, ref: String(r.ref || ''), date: r.date, time: String(r.time), name: String(r.name), card: String(r.card || ''), amount: Number(r.amount), line: b[0], counted: b[0] === 'spend', why: b[1], hand: !!r.hand};
+      return b && {id: r.id, ref: String(r.ref || ''), date: r.date, time: String(r.time), name: String(r.name), card: String(r.card || ''), amount: Number(r.amount), line: b[0], counted: b[0] === 'spend', why: b[1], hand: !!r.hand, rent: !!rent[r.id]};
     })
     .filter(Boolean)
     .reduce(function (out, r) { return out.concat(withUdhar(r, tagsOf(udhar), {spend: true, skipped: true})); }, [])
@@ -528,8 +552,9 @@ function tagsOf(udhar) { return (udhar || []).filter(function (u) { return u.rem
 // A tag finds its row by the row's id or its bank reference (which copy of a twice-mailed payment shows can change).
 // Only a row on spending, money in, or left out by you can be udhar: family, investments, EMIs and your own transfers
 // keep theirs. The tagged part moves to the udhar line; the rest, if any, stays where it was.
+function withTag(r, tags) { return tags.filter(function (u) { return u.txn === r.id || (u.ref && r.ref && u.ref === String(r.ref)); }); }
 function withUdhar(r, tags, open) {
-  var t = tags.filter(function (u) { return u.txn === r.id || (u.ref && r.ref && u.ref === r.ref); });
+  var t = withTag(r, tags);
   // On next month's bill it becomes udhar there; here it only says so, and a tap opens the tag instead of adding a second.
   if (t.length && r.line === 'next') return [Object.assign({}, r, {why: 'udhar, counts next month', udhar: t[0].id, pid: t[0].pid, ukind: t[0].kind})];
   if (!t.length || !open[r.line]) return [r];
@@ -615,15 +640,16 @@ function calcFlow(spends, credits, month) {
 function shopKey(s) { return String(s).toLowerCase().replace(/^[a-z]{1,8}\s*\*\s*/, '').replace(/[^a-z0-9@]+/g, ' ').trim(); }
 // Counted spending by category: your own choice for the shop (kept on the server), else a first guess by its name.
 var UNSORTED = 'Not sorted yet';
-var CATS = ['Food and dining', 'Groceries', 'Shopping', 'Travel and transport', 'Fuel', 'Bills and utilities', 'Subscriptions', 'Health', 'Entertainment', 'Sent to people', 'Cash', 'Other'];
+var CATS = ['Rent', 'Food and dining', 'Groceries', 'Shopping', 'Travel and transport', 'Fuel', 'Bills and utilities', 'Subscriptions', 'Health', 'Entertainment', 'Sent to people', 'Cash', 'Other'];
 var GUESS = [
+  ['Rent', /nobroker|\brent\b/i],
   ['Groceries', /blinkit|blink comme|zepto|instamart|\bgroce|bigbasket|big basket|d-?mart\b|avenue supermart|jiomart|kirana|supermarket|provision|country delight|mother dairy|licious/i],
   ['Fuel', /petrol|\bfuel|hpcl|bpcl|iocl|indian ?oil|bharat petro|hindustan petro|filling station/i],
   ['Food and dining', /swiggy|zomato|eternal|eatclub|domino|pizza|mcdonald|\bkfc\b|burger|starbucks|\bcafe\b|coffee|restaurant|bakery|biryani|sweets|dhaba|chaayos|haldiram|\btea\b|foods?\b|kitchen/i],
   ['Subscriptions', /netflix|spotify|youtube|google ?(play|one)|apple\.com|apple ?(services|media)|itunes|hotstar|prime video|openai|chatgpt|anthropic|claude|linkedin|microsoft|adobe|canva|github/i],
   ['Entertainment', /bookmyshow|\bpvr|inox|cinema|movies|district|playstation|\bsteam|\bgames?\b/i],
   ['Travel and transport', /\buber|\bola\b|olacabs|rapido|irctc|\bmetro\b|dmrc|makemytrip|ibibo|redbus|indigo|interglobe|air india|yatra|cleartrip|ixigo|fastag|\btoll|parking|\boyo\b|airbnb|agoda|booking\.com/i],
-  ['Bills and utilities', /airtel|\bjio\b|reliance jio|vodafone|vi prepaid|bsnl|electric|bijli|vidyut|dhbvn|\bbses|tata power|\bigl\b|gas\b|broadband|recharge|insurance|\blic\b|\backo\b|nobroker|\brent\b|mygate/i],
+  ['Bills and utilities', /airtel|\bjio\b|reliance jio|vodafone|vi prepaid|bsnl|electric|bijli|vidyut|dhbvn|\bbses|tata power|\bigl\b|gas\b|broadband|recharge|insurance|\blic\b|\backo\b|mygate/i],
   ['Health', /pharma|apollo|medic|hospital|clinic|\b1mg|netmeds|dental|diagnost|cult\.?fit|\bgym\b|fitness/i],
   ['Shopping', /amazon|amzn|flipkart|myntra|\bajio|meesho|nykaa|tata ?cliq|decathlon|croma|reliance|uniqlo|\bzara\b|\bikea|lifestyle|westside|lenskart/i],
   ['Cash', /cash withdrawal|\batm\b/i]
@@ -631,8 +657,8 @@ var GUESS = [
 function catOf(name, cats) { return (cats || {})[shopKey(name)] || (GUESS.filter(function (g) { return g[1].test(name); })[0] || [UNSORTED])[0]; }
 function calcCats(spends, cats) {
   var m = new Map();
-  spends.filter(function (r) { return r.counted; }).forEach(function (r) {
-    var k = shopKey(r.name), c = catOf(r.name, cats);
+  spends.filter(function (r) { return r.counted || r.rent; }).forEach(function (r) {
+    var k = shopKey(r.name), c = r.rent ? 'Rent' : catOf(r.name, cats);
     if (!m.has(c)) m.set(c, {name: c, amount: 0, shops: new Map()});
     var x = m.get(c), s = x.shops.get(k) || {name: r.name.replace(/^[a-z]{1,8}\s*\*\s*/i, ''), amount: 0};
     x.amount += r.amount; s.amount += r.amount; x.shops.set(k, s);
@@ -685,7 +711,7 @@ function calcEmiHistory(doc, alerts, month) {
   var words = wordsOf(doc.match), seen = {};
   var all = alerts.filter(function (a) { if (!a || seen[a.id]) return false; seen[a.id] = true; return true; });
   var bought = doc.txn ? all.filter(function (a) { return a.id === doc.txn; })[0] || null : null;
-  var paid = all.filter(function (a) { return a.id !== doc.txn && named(a.name, words); })
+  var paid = all.filter(function (a) { return a.id !== doc.txn && (named(a.name, words) || !!rentOf(a, [doc])); })
     .sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
   var used = {}, months = [], day = 86400000;
   for (var m = String(doc.from), k = 1; doc.to && m <= doc.to; m = addMonths(m, 1), k++) {
@@ -744,7 +770,7 @@ function load() {
     S.loading = false;
     if (key !== S.key) return load();
     if (!newer(r.store)) r.store = S.d.store;
-    S.d = r; S.at = r.stale ? Date.parse(r.stale) : Date.now(); store('lts-k', S.key); keep(); render();
+    S.d = r; S.at = r.stale ? Date.parse(r.stale) : Date.now(); store('lts-k', S.key); keep(); render(); loadSw();
     if (!r.store.me && !S.asked) { S.asked = true; openMe(); } // first time: salary and cards
     // Gmail hands over a busy month in parts, and its per-minute limit can pause it: the rest comes on a later call.
     if (r.left || r.stale) setTimeout(load, r.stale ? 60000 : 30000);
@@ -753,7 +779,7 @@ function load() {
     if (e.message === 'link') {
       S.keys = S.keys.filter(function (k) { return k !== key; });
       if (S.keys.length) { S.key = S.keys[0]; return load(); } // the Home Screen app's own link may be older than the one pasted into it
-      store('lts-k', null); store('lts-last', null); S.d = null; S.key = ''; S.hist = {}; S.half = {s: key.split('~')[0]};
+      store('lts-k', null); store('lts-last', null); S.d = null; S.sw = null; S.key = ''; S.hist = {}; S.half = {s: key.split('~')[0]};
       return gate(true);
     }
     var busy = /busy|quota/i.test(e.message);
@@ -929,6 +955,48 @@ function drawUdhar() {
   $('udharFoot').textContent = 'Udhar isn\'t spending or income. Tap a payment in Spends and choose This is udhar: it moves to its own line, so Spent and Came in stay true.';
 }
 
+// Splitwise, read only: what each person owes and this month's shared expenses. It is shown and never added to the
+// month's sums, since the bank alerts already count what you paid.
+function loadSw() {
+  var key = S.key;
+  run('splitwise').then(function (r) { if (key === S.key) { S.sw = r; S.swErr = ''; drawSw(); } }, function (e) {
+    if (key !== S.key || /unknown action/.test(e.message)) return; // a server without Splitwise: nothing to show
+    S.sw = S.sw || {on: true, friends: [], expenses: []}; S.swErr = e.message; drawSw();
+  });
+}
+function money(n, cur) { return cur === 'INR' ? inr(n, true) : cur + ' ' + Number(n).toFixed(2); }
+function drawSw() {
+  var w = S.sw;
+  $('swBox').hidden = !w;
+  $('swBody').innerHTML = '';
+  if (!w) return;
+  $('swKeyBox').hidden = w.on;
+  $('swGo').textContent = w.on ? 'Disconnect Splitwise' : 'Connect Splitwise';
+  $('swState').textContent = S.swErr ? S.swErr : w.on ? 'Connected' + (w.name ? ' as ' + w.name : '') + '. This app only reads it.'
+    : 'Make a key at secure.splitwise.com/apps and paste it here. It is kept on your own server, and this app only reads with it.';
+  if (!w.on) return;
+  var people = w.friends.map(function (f) {
+    return row({name: esc(f.name), detail: f.amount > 0 ? 'Owes you' : 'You owe', fig: esc(money(Math.abs(f.amount), f.currency)), figCls: f.amount > 0 ? 'in' : ''});
+  }).join('');
+  var mine = w.expenses.filter(function (x) { return !x.payment && x.currency === 'INR'; }).reduce(function (s, x) { return s + x.owed; }, 0);
+  var list = w.expenses.map(function (x) {
+    return row({name: esc(x.name), detail: esc(dayLabel(x.date) + ', ' + (x.by ? x.by + ' paid ' : '') + money(x.cost, x.currency)), fig: esc(money(x.payment ? x.cost : x.owed, x.currency)), figSmall: x.payment ? 'settled up' : 'your share'});
+  }).join('');
+  $('swBody').innerHTML = '<div class="section"><div class="section-head"><h2>Splitwise</h2></div><div class="panel">' +
+    (S.swErr ? '<p class="empty">' + esc(S.swErr) + '</p>' : people || '<p class="empty">All settled up.</p>') + '</div></div>' +
+    '<div class="section"><div class="section-head"><h2>Shared this month</h2><span class="aside">' + inr(mine) + ' your share</span></div><div class="panel">' +
+    (list || '<p class="empty">No shared expenses this month.</p>') + '</div></div>' +
+    '<p class="foot">From Splitwise. It isn\'t added to Spent, because your bank alerts already count what you paid.</p>';
+}
+$('swGo').onclick = function () {
+  var off = !!(S.sw && S.sw.on), key = $('swKey').value.trim();
+  if (!off && !key) { toast('Paste your Splitwise key first'); return $('swKey').focus(); }
+  $('swGo').disabled = true;
+  run('saveSplitwise', {key: off ? '' : key}).then(function (r) {
+    $('swGo').disabled = false; $('swKey').value = ''; S.sw = r; S.swErr = ''; drawSw(); toast(r.on ? 'Splitwise connected' : 'Splitwise disconnected');
+  }, function (e) { $('swGo').disabled = false; toast(e.message); });
+};
+
 function drawEmis() {
   var v = S.view, emi = v.emis.filter(function (e) { return e.ends; }), fixed = v.emis.filter(function (e) { return !e.ends; });
   var sum = function (l) { return l.reduce(function (s, e) { return s + e.monthly; }, 0); };
@@ -1053,9 +1121,9 @@ function drawInsights() {
   }), {label: 'EMIs and fixed costs for the next 12 months', columns: ['Month', 'EMIs', 'Fixed', 'Total'], height: 170,
     legend: [['EMIs', 'var(--emi)'], ['Fixed costs', 'var(--fixed)']], note: 'From the EMIs saved here. New EMIs will add to the later months.'});
 
-  var cats = calcCats(v.spends, S.d.store.cats);
+  var cats = calcCats(v.spends, S.d.store.cats), catSum = cats.reduce(function (s, c) { return s + c.amount; }, 0);
   $('c-cats').innerHTML = cats.length ? ranks(cats.map(function (c) {
-    return {name: c.name, amount: c.amount, sub: Math.round(100 * c.amount / Math.max(1, v.m.spent)) + '%: ' +
+    return {name: c.name, amount: c.amount, sub: Math.round(100 * c.amount / Math.max(1, catSum)) + '%: ' +
       c.shops.slice(0, 3).map(function (n) { return nice(n); }).join(', ') + (c.shops.length > 3 ? ' and ' + (c.shops.length - 3) + ' more' : '')};
   }), 'var(--spent)') : '<p class="empty">No spending yet this month.</p>';
   var shops = v.shops.slice(0, 8).map(function (g) { return {name: nice(g.shop), amount: g.amount, sub: g.count + ' spend' + (g.count > 1 ? 's' : '')}; });
@@ -1201,7 +1269,8 @@ function act(a) {
   S.picked = r;
   var acts = [];
   if (r.line === 'spend' || (r.line === 'next' && !r.came)) acts.push({label: 'Turn into an EMI', run: function () { var from = billMonth(r); openEmi('move', {name: nice(r.name), from: from, to: addMonths(from, 2), txn: r.id}); }});
-  if (!r.came && (r.line === 'spend' || r.line === 'next')) acts.push({label: 'Category: ' + catOf(r.name, S.d.store.cats), run: function () { pickCat(r); }});
+  if (!r.came && (r.line === 'spend' || r.line === 'next')) acts.push(r.rent ? {label: 'Not rent', run: function () { mark(false); }} : {label: 'Category: ' + catOf(r.name, S.d.store.cats), run: function () { pickCat(r); }});
+  if (r.rent && r.line === 'emi') acts.push({label: 'Not rent, count it as spending', run: function () { mark(false); }});
   if (r.line === 'spend' || r.line === 'in' || r.line === 'skipped' || r.line === 'next') acts.push({label: 'This is udhar', run: function () { openUdhar('txn', r); }});
   var nowhere = r.line === 'internal' || r.line === 'skipped';
   acts.push(nowhere ? {label: r.came ? 'Count it as money in' : 'Count it as spending', run: function () { mark(false); }} : {label: 'Don\'t count it', run: function () { mark(true); }});
@@ -1312,6 +1381,7 @@ function drawEmiView() {
   var h = calcEmiHistory(doc, alerts, snapMonth()), now = calcEmis([doc], snapMonth())[0];
   var when = function (d) { return dayLabel(d) + ' ' + String(d).slice(0, 4); };
   var by = function (x) { return x.card + (x.ref ? ', ref ' + x.ref : ''); };
+  var isRent = !doc.to && /\brent\b/i.test(doc.name);
   $('emiViewTitle').textContent = doc.to ? 'EMI' : 'Fixed cost';
   var top = row({name: esc(doc.name), fig: inr(doc.monthly, true), cls: 'total'}) +
     (doc.to ? row({name: now ? 'EMI ' + now.nth + ' of ' + now.of + ' this month' : (doc.to < snapMonth() ? 'Finished' : 'Not started'),
@@ -1331,8 +1401,8 @@ function drawEmiView() {
   }).join('') + '</div>' : '';
   $('emiViewBody').innerHTML = '<div class="panel">' + top + '</div>' +
     '<div class="section-head" style="margin-top:18px"><h2>' + (doc.to ? 'Its EMIs' : 'Payments') + '</h2></div><div class="panel">' +
-    (list || '<p class="empty">No payment seen yet' + (doc.match ? '' : ': tap Edit and fill Name on its bank alerts') + '.</p>') + '</div>' + other +
-    '<p class="foot">' + esc(doc.match ? 'Payments are found in your bank alerts of the last 6 months by the names ' + doc.match.split('|').map(function (w) { return w.trim(); }).join(', ') + '.'
+    (list || '<p class="empty">No payment seen yet' + (doc.match || isRent ? '' : ': tap Edit and fill Name on its bank alerts') + '.</p>') + '</div>' + other +
+    '<p class="foot">' + esc(isRent ? 'Any payment of exactly ' + inr(doc.monthly) + ' counts as this rent, whoever it goes to. If your rent changes, tap Edit and change the amount.' : doc.match ? 'Payments are found in your bank alerts of the last 6 months by the names ' + doc.match.split('|').map(function (w) { return w.trim(); }).join(', ') + '.'
       : 'A card EMI is billed on the card\'s statement, so it shows no payment of its own. For a loan or a subscription, tap Edit and fill Name on its bank alerts to see its payments here.') + '</p>';
 }
 $('emiViewEdit').onclick = function () { var doc = S.d.store.emis.filter(function (x) { return x.id === S.emiView; })[0]; if (doc) openEmi('edit', doc); };
