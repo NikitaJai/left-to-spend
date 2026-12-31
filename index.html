@@ -343,7 +343,7 @@ input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appear
     <div class="two"><label class="field"><span>To family, planned (₹)</span><input name="family" type="number" min="0" inputmode="decimal" placeholder="0"></label><label class="field"><span>Their names in alerts</span><input name="familyNames" maxlength="200" autocomplete="off" placeholder="SUNITA | RAMESH"></label></div>
     <p class="hint">Investments and family come off your salary first, at the plan or at what really went, whichever is more.</p>
     <div class="section-head" style="margin-top:22px"><h2>Credit card statement days</h2></div>
-    <p class="hint" style="margin-top:0">The day of the month each card's statement comes. A spend from that day on is on next month's bill, so it counts next month. Leave it empty to count it in its own month. A card missing here appears once an alert from it is read.</p>
+    <p class="hint" style="margin-top:0">The day of the month each card's statement comes. Each bill counts in the month whose salary pays it: spends before this day count next month, and spends from this day on count the month after. Leave it empty to count each spend in its own month. A card missing here appears once an alert from it is read.</p>
     <div id="meCards"></div>
     <div id="swBox" hidden>
       <div class="section-head" style="margin-top:22px"><h2>Splitwise</h2></div>
@@ -481,23 +481,25 @@ function twin(r, list) {
 }
 var smsRow = function (r) { return /^sms-/.test(r.id); };
 function own(manual, keep, mail) { return manual.filter(function (m) { return keep(m) && !(smsRow(m) && twin(m, mail)); }); }
-// The month whose bill a row is on: a card spend from the card's statement day on is on the next bill, which next
-// month's salary pays, so it counts next month. The card is found by its label's last digits.
+// The month a card spend counts in is the month whose salary pays its bill. Salary comes on the last day of a month and
+// pays that month's statement, and it is the next month's money: so a spend before the statement day counts next month,
+// and one from that day on counts the month after. The card is found by its label's last digits.
 function billMonth(r) {
   var ym = String(r.date).slice(0, 7), tail = String(r.card || '').replace(/\D/g, '').slice(-4);
   var hit = Object.keys(ME.days).filter(function (c) { return tail.length >= 3 && c.slice(-tail.length) === tail; });
   if (hit.length !== 1) return ym;
   var last = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
-  return +String(r.date).slice(8, 10) >= Math.min(ME.days[hit[0]], last) ? addMonths(ym, 1) : ym;
+  return +String(r.date).slice(8, 10) >= Math.min(ME.days[hit[0]], last) ? addMonths(ym, 2) : addMonths(ym, 1);
 }
-// Spending moves to its bill's month: one dated this month but billed next goes on the 'next' line, shown and not
+var billName = function (ym) { return ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+ym.slice(5, 7) - 1]; };
+// Spending moves to its bill's month: one dated this month but paid from a later salary goes on the 'next' line, shown and not
 // counted. One you left out shows in both months, so the choice can be undone from either. Every other line keeps its
 // date's month, and so does money in: a refund lowers the bill already out.
 function billed(r, line, why, month) {
   var cal = String(r.date).slice(0, 7), bill = line === 'spend' || line === 'skipped' ? billMonth(r) : cal;
   if (cal !== month && bill !== month) return null;
-  if (line === 'spend' && bill !== month) return ['next', 'after its statement, counts next month'];
-  return [line, line === 'spend' && cal !== month ? 'on this month\'s bill' : why];
+  if (line === 'spend' && bill !== month) return ['next', 'on a later card bill, counts in ' + billName(bill)];
+  return [line, line === 'spend' && cal !== month ? 'on the card bill this month\'s salary paid' : why];
 }
 // Card alerts and spends added by hand in this month, each counted or not, with the reason.
 function calcSpends(alerts, manual, emis, skips, month, udhar) {
@@ -555,8 +557,8 @@ function tagsOf(udhar) { return (udhar || []).filter(function (u) { return u.rem
 function withTag(r, tags) { return tags.filter(function (u) { return u.txn === r.id || (u.ref && r.ref && u.ref === String(r.ref)); }); }
 function withUdhar(r, tags, open) {
   var t = withTag(r, tags);
-  // On next month's bill it becomes udhar there; here it only says so, and a tap opens the tag instead of adding a second.
-  if (t.length && r.line === 'next') return [Object.assign({}, r, {why: 'udhar, counts next month', udhar: t[0].id, pid: t[0].pid, ukind: t[0].kind})];
+  // On a later bill it becomes udhar there; here it only says so, and a tap opens the tag instead of adding a second.
+  if (t.length && r.line === 'next') return [Object.assign({}, r, {why: 'udhar, counts in ' + billName(billMonth(r)), udhar: t[0].id, pid: t[0].pid, ukind: t[0].kind})];
   if (!t.length || !open[r.line]) return [r];
   var amt = Math.min(r.amount, t.reduce(function (s, u) { return s + Number(u.amount); }, 0));
   var part = Object.assign({}, r, {id: r.id + '~u', amount: amt, line: 'udhar', counted: false, why: 'udhar', udhar: t[0].id, pid: t[0].pid, ukind: t[0].kind});
@@ -622,7 +624,7 @@ function calcMonth(emisNow, spends, credits, now) {
 }
 // Everything debited and credited this month, split by the line each one counts on.
 var OUT_LINES = [['spend', 'spending'], ['family', 'to family'], ['invest', 'invested'], ['emi', 'in EMIs and fixed costs'], ['udhar', 'udhar given or paid back'],
-  ['next', 'on next month\'s card bills'], ['internal', 'card bills and own transfers'], ['skipped', 'left out by you']];
+  ['next', 'on later card bills'], ['internal', 'card bills and own transfers'], ['skipped', 'left out by you']];
 var IN_LINES = [['in', 'counted'], ['family', 'from family'], ['invest', 'from investments'], ['udhar', 'udhar borrowed or got back'], ['internal', 'own transfers and returns'], ['skipped', 'left out by you']];
 function calcFlow(spends, credits, month) {
   spends = spends.filter(function (r) { return String(r.date).slice(0, 7) === month; }); // debited this month: last month's on this bill aren't
@@ -819,7 +821,7 @@ function stamp() {
   if (!S.at) { $('stamp').textContent = ''; return; }
   var t = istOf(S.at).toISOString(), d = t.slice(0, 10);
   $('stamp').textContent = S.loading ? 'Refreshing…' : S.d && S.d.left ? 'Reading ' + S.d.left + ' more alerts…'
-    : S.d && !S.hist[addMonths(snapMonth(), -1)] ? 'Reading last month\'s card spends…'
+    : S.d && !histReady(snapMonth()) ? 'Reading earlier card spends…'
     : (S.d && S.d.stale ? 'Gmail is busy, showing ' : 'Updated ') + (d === today() ? '' : dayLabel(d) + ', ') + t.slice(11, 16);
 }
 function row(o) { // {name, detail, fig, figSmall, off, act, cls, chev}
@@ -836,12 +838,14 @@ function ranks(list, color, max) {
       '<div class="rank-bar"><i style="width:' + (100 * x.amount / max).toFixed(1) + '%;background:' + color + '"></i></div></div>';
   }).join('');
 }
+// Both months a card bill's spends can come from are in.
+function histReady(m) { return !!S.hist[addMonths(m, -1)] && !!S.hist[addMonths(m, -2)]; }
 function compute() {
   var d = S.d, month = snapMonth(), st = d.store;
   useMe(st.me);
   var now = month === thisMonth() ? istNow() : new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0, 12));
-  var prev = S.hist[addMonths(month, -1)] || {alerts: [], credits: []}; // its card spends after a statement are on this month's bills
-  var spends = calcSpends(d.alerts.concat(prev.alerts), st.spends, st.emis, st.skips, month, st.udhar);
+  var before = [-1, -2].reduce(function (a, n) { return a.concat((S.hist[addMonths(month, n)] || {alerts: []}).alerts); }, []); // the card bill this month's salary paid has spends from both
+  var spends = calcSpends(d.alerts.concat(before), st.spends, st.emis, st.skips, month, st.udhar);
   var credits = calcCredits(d.credits || [], st.spends, st.skips, month, st.udhar);
   var emisNow = calcEmis(st.emis, month);
   return {month: month, now: now, spends: spends, credits: credits, emis: emisNow, m: calcMonth(emisNow, spends, credits, now), flow: calcFlow(spends, credits, month), shops: calcShops(spends),
@@ -849,7 +853,7 @@ function compute() {
 }
 function render() {
   if (!S.d) return;
-  if (!S.hist[addMonths(snapMonth(), -1)]) loadHistory([addMonths(snapMonth(), -1)]);
+  if (!histReady(snapMonth())) loadHistory([addMonths(snapMonth(), -1), addMonths(snapMonth(), -2)]);
   S.view = compute();
   $('wait').hidden = true; $('fail').hidden = true; $('gate').hidden = true; $('tabs').hidden = $('gear').hidden = false;
   ['overview', 'spends', 'emis', 'udhar', 'insights'].forEach(function (t) { $('v-' + t).hidden = t !== S.tab; });
@@ -860,16 +864,22 @@ function render() {
   stamp();
 }
 
+// "₹5,000 on the card counts in January and ₹53,889 in February"
+function laterBills(spends) {
+  var by = {};
+  spends.forEach(function (s) { if (s.line === 'next') { var b = billMonth(s); by[b] = (by[b] || 0) + s.amount; } });
+  return Object.keys(by).sort().map(function (b, i) { return inr(by[b]) + (i ? ' in ' : ' on the card counts in ') + billName(b); }).join(' and ');
+}
 function drawOverview() {
-  // Until last month's card spends on this month's bills are in, the figure would be too good: wait for them.
-  var ready = !!S.hist[addMonths(S.view.month, -1)] || !Object.keys(ME.days).length;
+  // Until the earlier card spends on the bill this month's salary paid are in, the figure would be too good: wait for them.
+  var ready = histReady(S.view.month) || !Object.keys(ME.days).length;
   var v = S.view, r = v.m, over = ready && ME.salary > 0 && r.left < 0, room = r.budget + r.received + r.udharIn - r.udharOut;
   $('hero').classList.toggle('over', over);
   $('heroLabel').innerHTML = over
     ? '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5 15 14H1z" opacity=".18"/><path d="M8 1.5 15 14H1zm0 4v4m0 2v.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Over budget'
     : ME.salary ? 'Left to spend' : 'Spent so far';
   $('figure').textContent = !ME.salary ? inr(r.spent) : ready ? inr(Math.abs(r.left)) : '…';
-  $('perDay').textContent = !ready ? 'Adding last month\'s card spends that are on this month\'s bills…'
+  $('perDay').textContent = !ready ? 'Adding the card bill this month\'s salary paid…'
     : !ME.salary ? 'Add your salary in Settings (the sliders at the top) to see what is left.'
     : over ? 'EMIs and fixed costs take ' + inr(r.emis) + ' and spending ' + inr(r.spent) + ', of ' + inr(room) + ' for the month.'
     : inr(r.per_day) + ' a day for the ' + r.days_left + ' days left' + (r.borrowed ? ', counting ' + inr(r.borrowed) + ' you borrowed' : '');
@@ -882,8 +892,8 @@ function drawOverview() {
   if (over) $('mark').style.left = w(room);
   // A planned line says what actually went out and came back this month, and whether the net has passed the plan.
   var total = function (list, ln) { return list.filter(function (x) { return x.line === ln; }).reduce(function (s, x) { return s + x.amount; }, 0); };
-  var later = total(v.spends, 'next'); // card spends after a statement: next month's
-  var carried = v.spends.reduce(function (a, s) { return a + (s.counted && s.date.slice(0, 7) !== v.month ? s.amount : 0); }, 0); // last month's on this bill
+  var later = total(v.spends, 'next'); // card spends on bills a later salary pays
+  var carried = v.spends.reduce(function (a, s) { return a + (s.counted && s.date.slice(0, 7) !== v.month ? s.amount : 0); }, 0); // earlier spends on the bill this salary paid
   var line = function (ln, plan, sent, back) {
     var o = total(v.spends, ln), b = total(v.credits, ln), net = o - b;
     var moved = o || b ? [o ? inr(o) + ' ' + sent : '', b ? inr(b) + ' ' + back : ''].filter(Boolean).join(', ') : 'Nothing yet';
@@ -894,8 +904,8 @@ function drawOverview() {
     (r.family ? row({name: 'To family', detail: esc(line('family', ME.family, 'sent', 'came back')), fig: '− ' + inr(r.family), act: 'seg:all'}) : '') +
     (r.invest ? row({name: 'Invested', detail: esc(line('invest', ME.invest, 'invested', 'taken out')), fig: '− ' + inr(r.invest), act: 'seg:all'}) : '') +
     row({name: 'EMIs and fixed costs', detail: v.emis.length + ' this month', fig: '− ' + inr(r.emis), act: 'tab:emis'}) +
-    row({name: 'Spent', detail: v.spends.filter(function (s) { return s.counted; }).length + ' spends so far' + (carried ? ', with ' + inr(carried) + ' from ' + MONTHS[+addMonths(v.month, -1).slice(5, 7) - 1] + ' on this month\'s card bills' : '')
-      + (later ? '; ' + inr(later) + ' spent since the statements counts in ' + MONTHS[+addMonths(v.month, 1).slice(5, 7) - 1] : ''),
+    row({name: 'Spent', detail: v.spends.filter(function (s) { return s.counted; }).length + ' spends so far' + (carried ? ', with ' + inr(carried) + ' on the card bill this salary paid' : '')
+      + (later ? '; ' + laterBills(v.spends) : ''),
       fig: '− ' + inr(r.spent), act: 'tab:spends'}) +
     (r.udharOut || r.udharIn ? row({name: 'Udhar', detail: esc([r.udharOut ? inr(r.udharOut) + ' given or paid back' : '', r.udharIn ? inr(r.udharIn) + ' borrowed or got back' : ''].filter(Boolean).join(', ')),
       fig: (r.udharOut >= r.udharIn ? '− ' : '+ ') + inr(Math.abs(r.udharOut - r.udharIn)), figCls: r.udharIn > r.udharOut ? 'in' : '', act: 'tab:udhar'}) : '') +
@@ -935,7 +945,7 @@ function drawSpends() {
     $('spendFoot').textContent = S.seg === 'in'
       ? 'Every credit counts: money in is added back, money from family or investments counts on those lines. Your own transfers, salary and card bill payments stay out. A refund your bank sends no alert for: add it with Add.'
       : 'Tap a row to change how it counts. Every debit counts: spending here, money to family, investments and EMI payments on their own lines. Greyed rows are card bill payments and your own transfers, which would count the same money twice, or ones you left out. ' +
-        'A card spend from the card\'s statement day on is on next month\'s bill, so it counts next month: greyed here, counted there.';
+        'A card spend counts in the month whose salary pays its bill: greyed here, counted there.';
   }
   $('spendBody').innerHTML = body;
 }
@@ -1091,17 +1101,17 @@ function drawInsights() {
   }), {label: 'Spending by day this month', columns: ['Day', 'Spent'], height: 160});
 
   var months = [];
-  for (var i = 5; i >= 1; i--) months.push(addMonths(m, -i));
-  // A month also takes the card spends its month before made after a statement, so one month more is read.
-  var st = S.d.store, missing = [addMonths(m, -6)].concat(months).filter(function (x) { return !S.hist[x]; });
+  for (var i = 4; i >= 1; i--) months.push(addMonths(m, -i));
+  // A month also takes card spends from the two months before it, so two months more are read (the server keeps six).
+  var st = S.d.store, missing = [addMonths(m, -6), addMonths(m, -5)].concat(months).filter(function (x) { return !S.hist[x]; });
   // Each month's spending beside what came in that month, so a month of big transfers out shows the money that came in for them.
   var lineSum = function (list, ln) { return list.filter(function (r) { return r.line === ln; }).reduce(function (s, r) { return s + r.amount; }, 0); };
   var monthly = months.map(function (x) {
-    var h = S.hist[x], p = S.hist[addMonths(x, -1)];
-    if (!h || !p) return {month: x, amount: 0, came: 0, known: false};
-    return {month: x, known: true, amount: lineSum(calcSpends(h.alerts.concat(p.alerts), st.spends, st.emis, st.skips, x, st.udhar), 'spend'),
+    var h = S.hist[x], p = S.hist[addMonths(x, -1)], q = S.hist[addMonths(x, -2)];
+    if (!h || !p || !q) return {month: x, amount: 0, came: 0, known: false};
+    return {month: x, known: true, amount: lineSum(calcSpends(h.alerts.concat(p.alerts, q.alerts), st.spends, st.emis, st.skips, x, st.udhar), 'spend'),
       came: lineSum(calcCredits(h.credits, st.spends, st.skips, x, st.udhar), 'in')};
-  }).concat([{month: m, amount: v.m.spent, came: v.m.received, known: !!S.hist[addMonths(m, -1)], now: true}]);
+  }).concat([{month: m, amount: v.m.spent, came: v.m.received, known: histReady(m), now: true}]);
   columnChart($('c-monthly'), monthly.map(function (x) {
     var name = MONTHS[+x.month.slice(5, 7) - 1] + ' ' + x.month.slice(0, 4) + (x.now ? ', so far' : '');
     return {tick: MON[+x.month.slice(5, 7) - 1], parts: [{v: x.amount, color: 'var(--spent)'}, {v: x.came, color: 'var(--context)'}],
